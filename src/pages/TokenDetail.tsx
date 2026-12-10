@@ -1,0 +1,216 @@
+import { useCallback, useEffect, useState } from "react";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { PublicKey } from "@solana/web3.js";
+import { GRADUATION_THRESHOLD_BASE, formatSol, formatTokens, spotPriceLamports } from "../lib/curve";
+import {
+  explorerAddressUrl, explorerTxUrl, fetchCurve, fetchOnChainHistory, fetchPool,
+  getTokenBalance, type CurveStateData, type PoolStateData,
+} from "../lib/solana";
+import { getLocalToken, getLocalTxs, getWatchlist, toggleWatchlist, type LocalTx } from "../lib/store";
+import { CurveChart } from "../components/CurveChart";
+import { TradePanel } from "../components/TradePanel";
+import { TokenAvatar } from "../components/Logo";
+import type { Route } from "../App";
+
+type Tab = "overview" | "curve" | "txs" | "holders";
+
+export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; navigate: (r: Route) => void }) {
+  const { connection } = useConnection();
+  const { publicKey } = useWallet();
+  const [curve, setCurve] = useState<CurveStateData | null>(null);
+  const [pool, setPool] = useState<PoolStateData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [tab, setTab] = useState<Tab>("overview");
+  const [tokenBalance, setTokenBalance] = useState<bigint | null>(null);
+  const [solBalance, setSolBalance] = useState<bigint | null>(null);
+  const [solError, setSolError] = useState(false);
+  const [preview, setPreview] = useState<{ side: "buy" | "sell"; amountBase: bigint } | null>(null);
+  const [onChainTxs, setOnChainTxs] = useState<{ signature: string; slot: number; err: boolean; blockTime: number | null }[]>([]);
+  const [localTxs, setLocalTxs] = useState<LocalTx[]>(() => getLocalTxs(mintStr));
+  const [watchlisted, setWatchlisted] = useState(() => getWatchlist().includes(mintStr));
+  const [copied, setCopied] = useState(false);
+
+  const meta = getLocalToken(mintStr);
+  const name = meta?.name ?? "Unknown Token";
+  const symbol = meta?.symbol ?? mintStr.slice(0, 4).toUpperCase();
+  const mint = (() => { try { return new PublicKey(mintStr); } catch { return null; } })();
+
+  const refresh = useCallback(async () => {
+    if (!mint) { setLoading(false); setLoadError("Invalid mint address."); return; }
+    setLoadError(null);
+    const c = await fetchCurve(mint);
+    if (!c) { setLoading(false); setLoadError("Unable to load curve data from RPC. The curve may not exist on Devnet, or the RPC is unreachable."); return; }
+    setCurve(c);
+    if (c.graduated) setPool(await fetchPool(mint));
+    setUpdatedAt(new Date());
+    setLoading(false);
+    if (publicKey) {
+      setTokenBalance(await getTokenBalance(mint, publicKey));
+      try { setSolBalance(BigInt(await connection.getBalance(publicKey))); setSolError(false); }
+      catch { setSolError(true); }
+    }
+    setOnChainTxs(await fetchOnChainHistory(mint));
+    setLocalTxs(getLocalTxs(mintStr));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mintStr, publicKey]);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  if (!mint) {
+    return <div className="card empty"><h3>Invalid mint address</h3><p>This link does not contain a valid Solana mint address.</p></div>;
+  }
+
+  const progress = curve ? Number((curve.supply * 10000n) / GRADUATION_THRESHOLD_BASE) / 100 : 0;
+  const status = !curve ? "Loading" : curve.graduated ? "Graduated" : curve.supply >= curve.graduationThreshold ? "Eligible" : "Bonding";
+  const spot = curve ? spotPriceLamports(curve.supply) : 0n;
+  const marketCapSol = curve ? (Number(spot) / 1_000_000_000) * (Number(curve.supply) / 1_000_000) : 0;
+
+  return (
+    <div>
+      <button className="btn btn-ghost btn-sm" onClick={() => navigate({ page: "explore" })}>← Back to Explore</button>
+      {loading && !curve && (
+        <div className="card" style={{ marginTop: 16 }}><span className="spinner" /> Loading bonding curve data…</div>
+      )}
+      {loadError && (
+        <div className="banner error" style={{ marginTop: 16 }}>{loadError} <button className="btn btn-ghost btn-sm" onClick={() => { setLoading(true); refresh(); }}>Retry</button></div>
+      )}
+      {curve && (
+        <>
+          <div style={{ display: "flex", gap: 16, alignItems: "center", margin: "16px 0", flexWrap: "wrap" }}>
+            <TokenAvatar name={name} symbol={symbol} size="lg" />
+            <div style={{ flex: 1, minWidth: 200 }}>
+              <h1 style={{ margin: 0 }}>{name} <span className="muted">${symbol}</span></h1>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 6 }}>
+                <span className="badge badge-devnet">DEVNET</span>
+                <span className={`badge ${status === "Graduated" ? "badge-graduated" : status === "Eligible" ? "badge-eligible" : "badge-bonding"}`}>{status}</span>
+                <span className="mono small">{mintStr.slice(0, 8)}…{mintStr.slice(-8)}</span>
+                <button className="copy-btn" onClick={() => { navigator.clipboard.writeText(mintStr).catch(() => undefined); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied ✓" : "Copy mint"}</button>
+                <a href={explorerAddressUrl(mintStr)} target="_blank" rel="noopener noreferrer" className="small">Explorer ↗</a>
+              </div>
+            </div>
+            <button className="btn btn-ghost btn-sm" onClick={() => setWatchlisted(toggleWatchlist(mintStr).includes(mintStr))}>
+              {watchlisted ? "★ Watchlisted" : "☆ Watchlist"}
+            </button>
+          </div>
+
+          <div className="card" style={{ marginBottom: 16 }}>
+            <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
+              <div><div className="tiny muted">PRICE (MARGINAL, ON-CHAIN)</div><div style={{ fontSize: 24, fontWeight: 700 }}>{formatSol(spot)} SOL</div></div>
+              <div><div className="tiny muted">MARKET CAP (ON-CHAIN)</div><div style={{ fontSize: 24, fontWeight: 700 }}>{marketCapSol.toFixed(4)} SOL</div><div className="tiny muted">price × supply · On-chain</div></div>
+              <div><div className="tiny muted">SUPPLY SOLD</div><div style={{ fontSize: 24, fontWeight: 700 }}>{formatTokens(curve.supply)} / 800,000</div></div>
+            </div>
+            <p className="small muted" style={{ marginTop: 8 }}>Source: On-chain · updated {updatedAt ? updatedAt.toLocaleTimeString() : "—"} · Token Devnet — tidak memiliki nilai pasar nyata.</p>
+            <div className="progress-wrap">
+              <div className="progress-bar"><div className="progress-fill" style={{ width: `${Math.min(100, progress)}%` }} /></div>
+            </div>
+            <div className="small">{progress.toFixed(1)}% bonded · {status === "Graduated" ? "Graduated — trading via liquidity pool" : status === "Eligible" ? "Eligible for graduation — migrate to pool" : "Bonding — graduation at 800,000 sold"}</div>
+            <button className="btn btn-ghost btn-sm" style={{ marginTop: 10 }} onClick={refresh}>Refresh on-chain data</button>
+          </div>
+
+          <div className="tabs" role="tablist">
+            {(["overview", "curve", "txs", "holders"] as const).map((t) => (
+              <button key={t} role="tab" className={tab === t ? "active" : ""} onClick={() => setTab(t)}>
+                {t === "overview" ? "Overview" : t === "curve" ? "Bonding Curve" : t === "txs" ? "Transactions" : "Holders"}
+              </button>
+            ))}
+          </div>
+
+          {tab === "overview" && (
+            <div className="two-col">
+              <div>
+                <div className="card" style={{ marginBottom: 16 }}>
+                  <h3>About</h3>
+                  <p>{meta?.description || "No description recorded for this token (metadata is stored locally in this browser)."}</p>
+                  <div className="kv"><span className="k">Mint address</span><span className="v mono">{mintStr}</span></div>
+                  <div className="kv"><span className="k">Creator</span><span className="v mono">{curve.creator.toBase58().slice(0, 8)}…{curve.creator.toBase58().slice(-8)}</span></div>
+                  <div className="kv"><span className="k">Mint authority</span><span className="v">{curve.graduated ? "Revoked (graduated)" : "Curve PDA"}</span></div>
+                </div>
+                <div className="card">
+                  <h3>Price chart</h3>
+                  <p className="muted">Tidak ada data grafik — no price-history indexer exists for Devnet tokens. The bonding-curve chart below shows the price function instead.</p>
+                </div>
+              </div>
+              <TradePanel mint={mint} curve={curve} pool={pool} tokenBalance={tokenBalance} solBalanceLamports={solBalance} onTraded={refresh} onPreview={setPreview} />
+            </div>
+          )}
+
+          {tab === "curve" && (
+            <div className="two-col">
+              <div className="card">
+                <h3>Bonding Curve</h3>
+                <p className="small muted">P(S) = 1000 + 1·S lamports per token. Price rises linearly with supply sold. This is the price function — not a price prediction.</p>
+                <CurveChart supply={curve.supply} preview={preview} />
+                <div className="kv"><span className="k">Base price</span><span className="v">1,000 lamports / token</span></div>
+                <div className="kv"><span className="k">Slope</span><span className="v">1 lamport / token²</span></div>
+                <div className="kv"><span className="k">Graduation threshold</span><span className="v">800,000 tokens (80% of 1,000,000)</span></div>
+                <div className="kv"><span className="k">Pool reserve</span><span className="v">200,000 tokens</span></div>
+                <div className="kv"><span className="k">Fee</span><span className="v">1% on buy / sell / swap</span></div>
+                {curve.graduated && pool && (
+                  <div className="banner" style={{ marginTop: 12 }}>
+                    <strong>Graduated.</strong> Curve trading is closed. Pool reserves: {formatSol(pool.reserveSol)} SOL · {formatTokens(pool.reserveToken)} tokens.
+                  </div>
+                )}
+              </div>
+              <TradePanel mint={mint} curve={curve} pool={pool} tokenBalance={tokenBalance} solBalanceLamports={solBalance} onTraded={refresh} onPreview={setPreview} />
+            </div>
+          )}
+
+          {tab === "txs" && (
+            <div className="card">
+              <h3>Transactions</h3>
+              {solError && <p className="notice warn">Balance unavailable — RPC error, not a zero balance.</p>}
+              {localTxs.length === 0 && onChainTxs.length === 0 && <p className="muted">Belum ada transaksi — no transactions recorded for this token yet.</p>}
+              {localTxs.length > 0 && (
+                <table className="table">
+                  <thead><tr><th>Time</th><th>Side</th><th>Input</th><th>Output</th><th>Status</th><th>Signature</th></tr></thead>
+                  <tbody>
+                    {localTxs.map((t) => (
+                      <tr key={t.signature}>
+                        <td>{new Date(t.timestamp).toLocaleString()}</td>
+                        <td>{t.side}</td>
+                        <td>{t.input}</td>
+                        <td>{t.output}</td>
+                        <td>{t.status}</td>
+                        <td><a href={explorerTxUrl(t.signature)} target="_blank" rel="noopener noreferrer" className="mono">{t.signature.slice(0, 8)}…</a></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {onChainTxs.length > 0 && (
+                <>
+                  <h3 style={{ marginTop: 20 }}>On-chain signatures (mint address)</h3>
+                  <p className="small muted">From RPC getSignaturesForAddress — side/amount are not available from this call, so they are not shown.</p>
+                  <table className="table">
+                    <thead><tr><th>Time</th><th>Signature</th><th>Status</th></tr></thead>
+                    <tbody>
+                      {onChainTxs.map((t) => (
+                        <tr key={t.signature}>
+                          <td>{t.blockTime ? new Date(t.blockTime * 1000).toLocaleString() : "—"}</td>
+                          <td><a href={explorerTxUrl(t.signature)} target="_blank" rel="noopener noreferrer" className="mono">{t.signature.slice(0, 12)}…</a></td>
+                          <td>{t.err ? "failed" : "success"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
+              )}
+            </div>
+          )}
+
+          {tab === "holders" && (
+            <div className="card">
+              <h3>Holders</h3>
+              <p className="muted">Data holder belum tersedia — there is no holder indexer for Devnet tokens. Holder counts and distribution are not shown rather than invented.</p>
+              {publicKey && tokenBalance !== null && (
+                <div className="kv"><span className="k">Your balance</span><span className="v">{formatTokens(tokenBalance)} {symbol} (On-chain)</span></div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
