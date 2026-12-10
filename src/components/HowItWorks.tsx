@@ -28,7 +28,7 @@ export function HowItWorks() {
         </div>
       </div>
       <div className="banner">
-        <strong>Devnet only.</strong> Token Devnet — tidak memiliki nilai pasar nyata. Prices and market caps shown in CurveNest come from on-chain program state and are labelled On-chain; where no data exists (price history, holders) the app says so instead of inventing numbers.
+        <strong>Devnet only.</strong> Devnet token — has no real market value. Prices and market caps shown in CurveNest come from on-chain program state and are labelled On-chain; where no data exists (price history, holders) the app says so instead of inventing numbers.
       </div>
     </div>
   );

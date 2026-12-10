@@ -25,7 +25,7 @@ export function TokenCard({
         <div className="progress-bar"><div className="progress-fill" style={{ width: `${progress === null ? 0 : Math.min(100, progress)}%` }} /></div>
       </div>
       <div className="small muted">{progress === null ? "Curve progress loading…" : `${progress.toFixed(1)}% bonded · On-chain`}</div>
-      <div className="tiny muted" style={{ marginTop: 8 }}>Token Devnet — tidak memiliki nilai pasar nyata</div>
+      <div className="tiny muted" style={{ marginTop: 8 }}>Devnet token — has no real market value</div>
       <div className="tiny muted">Created {new Date(token.createdAt).toLocaleDateString()}</div>
     </article>
   );

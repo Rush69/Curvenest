@@ -173,9 +173,9 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
                 </div>
               </div>
               <div className="field">
-                <label>Upload gambar (segera hadir)</label>
+                <label>Upload image (coming soon)</label>
                 <input className="input" disabled placeholder="Image upload is not available in v1" />
-                <div className="hint">Upload gambar (segera hadir) — v1 uses the auto-avatar only; no upload backend is built.</div>
+                <div className="hint">Upload image (coming soon) — v1 uses the auto-avatar only; no upload backend is built.</div>
               </div>
               <div style={{ display: "flex", gap: 10 }}>
                 <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setStep(1)}>← Back</button>
@@ -198,7 +198,7 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
               <div className="kv"><span className="k">Estimated network fee</span><span className="v">~0.002–0.01 SOL (rent for mint + PDAs; exact fee shown by your wallet)</span></div>
               <div className="kv"><span className="k">Your test SOL</span><span className="v">{solBalance === null ? "—" : `${solBalance.toFixed(4)} SOL`}</span></div>
               <div className="banner warn" style={{ marginTop: 14 }}>
-                <strong>Warning:</strong> this token is created on Devnet and cannot move to mainnet. Token Devnet — tidak memiliki nilai pasar nyata.
+                <strong>Warning:</strong> this token is created on Devnet and cannot move to mainnet. Devnet token — has no real market value.
               </div>
               {!connected && <p className="notice err">Connect your wallet (Devnet) to create the token.</p>}
               {error && <p className="notice err">{error}</p>}
@@ -216,7 +216,7 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
                       Signature: <a href={explorerTxUrl(sig)} target="_blank" rel="noopener noreferrer" className="mono">{sig.slice(0, 20)}…{sig.slice(-8)}</a>
                     </div>
                   )}
-                  {status === "unknown" && <button className="btn btn-ghost btn-sm" style={{ marginTop: 10 }} onClick={checkStatus}>Periksa status</button>}
+                  {status === "unknown" && <button className="btn btn-ghost btn-sm" style={{ marginTop: 10 }} onClick={checkStatus}>Check status</button>}
                 </div>
               )}
               {status === "failed" && (
@@ -231,8 +231,8 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
                   <div className="small" style={{ marginTop: 6 }}>Mint address: <span className="mono">{mintAddr}</span></div>
                   {sig && <div className="small">Signature: <a href={explorerTxUrl(sig)} target="_blank" rel="noopener noreferrer">Explorer ↗</a></div>}
                   <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
-                    <button className="btn btn-primary btn-sm" onClick={() => navigate({ page: "token", mint: mintAddr })}>Lihat token</button>
-                    <button className="btn btn-ghost btn-sm" onClick={() => { setName(""); setSymbol(""); setDescription(""); setStep(1); setStatus("draft"); setSig(null); setMintAddr(null); }}>Buat token lain</button>
+                    <button className="btn btn-primary btn-sm" onClick={() => navigate({ page: "token", mint: mintAddr })}>View token</button>
+                    <button className="btn btn-ghost btn-sm" onClick={() => { setName(""); setSymbol(""); setDescription(""); setStep(1); setStatus("draft"); setSig(null); setMintAddr(null); }}>Create another token</button>
                   </div>
                 </div>
               )}

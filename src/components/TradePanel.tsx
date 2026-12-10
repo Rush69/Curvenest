@@ -302,7 +302,7 @@ export function TradePanel({
       >
         {status === "awaiting" ? "Waiting for wallet approval…" : status === "confirming" ? "Confirming…" : side === "buy" ? "Buy" : "Sell"}
       </button>
-      <p className="notice" style={{ marginTop: 10 }}>Token Devnet — tidak memiliki nilai pasar nyata. Devnet only — no real funds move here.</p>
+      <p className="notice" style={{ marginTop: 10 }}>Devnet token — has no real market value. Devnet only — no real funds move here.</p>
 
       {status !== "idle" && sig && (
         <div className={`tx-status ${status === "success" ? "success" : status === "failed" ? "failed" : status === "unknown" ? "unknown" : ""}`}>
@@ -318,7 +318,7 @@ export function TradePanel({
             Signature: <a href={explorerTxUrl(sig)} target="_blank" rel="noopener noreferrer" className="mono">{sig.slice(0, 20)}…{sig.slice(-8)}</a>
           </div>
           {status === "unknown" && (
-            <button className="btn btn-ghost btn-sm" style={{ marginTop: 10 }} onClick={checkStatus}>Periksa status</button>
+            <button className="btn btn-ghost btn-sm" style={{ marginTop: 10 }} onClick={checkStatus}>Check status</button>
           )}
         </div>
       )}
@@ -342,7 +342,7 @@ export function TradePanel({
             <div className="kv"><span className="k">Slippage</span><span className="v">{slipPct}%</span></div>
             <div className="kv"><span className="k">Protocol fee (1%)</span><span className="v">{formatSol(quote.fee)} SOL</span></div>
             <div className="kv"><span className="k">Network fee</span><span className="v">~{formatSol(NETWORK_FEE_EST)} SOL (estimated)</span></div>
-            <p className="notice">Token Devnet — tidak memiliki nilai pasar nyata.</p>
+            <p className="notice">Devnet token — has no real market value.</p>
             <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
               <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setShowConfirm(false)}>Cancel</button>
               <button className="btn btn-primary" style={{ flex: 1 }} onClick={executeTrade}>Confirm</button>
@@ -464,7 +464,7 @@ function SwapPanel({ mint, pool, tokenBalance, solBalanceLamports, onTraded }: {
           <div className="small" style={{ marginTop: 6 }}>Signature: <a href={explorerTxUrl(sig)} target="_blank" rel="noopener noreferrer" className="mono">{sig.slice(0, 20)}…{sig.slice(-8)}</a></div>
         </div>
       )}
-      <p className="notice" style={{ marginTop: 10 }}>Token Devnet — tidak memiliki nilai pasar nyata.</p>
+      <p className="notice" style={{ marginTop: 10 }}>Devnet token — has no real market value.</p>
     </div>
   );
 }

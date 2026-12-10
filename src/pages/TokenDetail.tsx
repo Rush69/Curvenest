@@ -101,7 +101,7 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
               <div><div className="tiny muted">MARKET CAP (ON-CHAIN)</div><div style={{ fontSize: 24, fontWeight: 700 }}>{marketCapSol.toFixed(4)} SOL</div><div className="tiny muted">price × supply · On-chain</div></div>
               <div><div className="tiny muted">SUPPLY SOLD</div><div style={{ fontSize: 24, fontWeight: 700 }}>{formatTokens(curve.supply)} / 800,000</div></div>
             </div>
-            <p className="small muted" style={{ marginTop: 8 }}>Source: On-chain · updated {updatedAt ? updatedAt.toLocaleTimeString() : "—"} · Token Devnet — tidak memiliki nilai pasar nyata.</p>
+            <p className="small muted" style={{ marginTop: 8 }}>Source: On-chain · updated {updatedAt ? updatedAt.toLocaleTimeString() : "—"} · Devnet token — has no real market value.</p>
             <div className="progress-wrap">
               <div className="progress-bar"><div className="progress-fill" style={{ width: `${Math.min(100, progress)}%` }} /></div>
             </div>
@@ -129,7 +129,7 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
                 </div>
                 <div className="card">
                   <h3>Price chart</h3>
-                  <p className="muted">Tidak ada data grafik — no price-history indexer exists for Devnet tokens. The bonding-curve chart below shows the price function instead.</p>
+                  <p className="muted">No chart data — no price-history indexer exists for Devnet tokens. The bonding-curve chart below shows the price function instead.</p>
                 </div>
               </div>
               <TradePanel mint={mint} curve={curve} pool={pool} tokenBalance={tokenBalance} solBalanceLamports={solBalance} onTraded={refresh} onPreview={setPreview} />
@@ -161,7 +161,7 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
             <div className="card">
               <h3>Transactions</h3>
               {solError && <p className="notice warn">Balance unavailable — RPC error, not a zero balance.</p>}
-              {localTxs.length === 0 && onChainTxs.length === 0 && <p className="muted">Belum ada transaksi — no transactions recorded for this token yet.</p>}
+              {localTxs.length === 0 && onChainTxs.length === 0 && <p className="muted">No transactions yet — no transactions recorded for this token yet.</p>}
               {localTxs.length > 0 && (
                 <table className="table">
                   <thead><tr><th>Time</th><th>Side</th><th>Input</th><th>Output</th><th>Status</th><th>Signature</th></tr></thead>
@@ -203,7 +203,7 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
           {tab === "holders" && (
             <div className="card">
               <h3>Holders</h3>
-              <p className="muted">Data holder belum tersedia — there is no holder indexer for Devnet tokens. Holder counts and distribution are not shown rather than invented.</p>
+              <p className="muted">Holder data not available — there is no holder indexer for Devnet tokens. Holder counts and distribution are not shown rather than invented.</p>
               {publicKey && tokenBalance !== null && (
                 <div className="kv"><span className="k">Your balance</span><span className="v">{formatTokens(tokenBalance)} {symbol} (On-chain)</span></div>
               )}

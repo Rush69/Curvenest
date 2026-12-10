@@ -54,7 +54,7 @@ export function ExplorePage({ navigate }: { navigate: (r: Route) => void }) {
       </div>
       <div className="banner">
         <strong>You're on Devnet — this is a test playground.</strong><br />
-        Eksperimen dengan token di Devnet. Token dan SOL di sini adalah untuk pengujian, bukan uang sungguhan.
+        Experiment with tokens on Devnet. Tokens and SOL here are for testing, not real money.
       </div>
       <div className="toolbar">
         <input className="input search" placeholder="Search by name or symbol…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search tokens" />
@@ -67,7 +67,7 @@ export function ExplorePage({ navigate }: { navigate: (r: Route) => void }) {
       <div className="chip-row" style={{ marginBottom: 18 }} role="group" aria-label="Filters">
         {(["all", "new", "active", "graduated"] as const).map((f) => (
           <button key={f} className={`chip ${filter === f ? "active" : ""}`} onClick={() => setFilter(f)}>
-            {f === "all" ? "All" : f === "new" ? "Baru" : f === "active" ? "Aktif" : "Lulus kurva"}
+            {f === "all" ? "All" : f === "new" ? "New" : f === "active" ? "Active" : "Graduated"}
           </button>
         ))}
         <a className="chip" href="https://faucet.solana.com" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>Get test SOL (faucet ↗)</a>
@@ -75,7 +75,7 @@ export function ExplorePage({ navigate }: { navigate: (r: Route) => void }) {
 
       {tokens.length === 0 ? (
         <div className="card empty">
-          <h3>Belum ada token — buat token pertama</h3>
+          <h3>No tokens yet — create the first one</h3>
           <p>No tokens have been created through this app yet. Tokens are listed from this browser's local record — there is no indexer.</p>
           <button className="btn btn-primary" onClick={() => navigate({ page: "create" })}>Create your first token</button>
         </div>
@@ -94,7 +94,7 @@ export function ExplorePage({ navigate }: { navigate: (r: Route) => void }) {
           </div>
         </>
       )}
-      <p className="footer-note">All prices, market caps and progress shown are from on-chain program state (labelled On-chain) or local records. Token Devnet — tidak memiliki nilai pasar nyata.</p>
+      <p className="footer-note">All prices, market caps and progress shown are from on-chain program state (labelled On-chain) or local records. Devnet token — has no real market value.</p>
     </div>
   );
 }
