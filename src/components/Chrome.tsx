@@ -21,7 +21,7 @@ export function TopNav({ route, navigate }: { route: Route; navigate: (r: Route)
           <a className={isActive("how")} onClick={() => navigate({ page: "how" })}>How it works</a>
         </nav>
         <div className="spacer" />
-        <span className="devnet-pill"><span className="dot" />DEVNET · TEST SOL</span>
+        <span className="devnet-pill"><span className="dot" /><span className="devnet-pill-full">DEVNET · TEST SOL</span><span className="devnet-pill-short">DEVNET</span></span>
         <WalletButton />
         <button className="hamburger" aria-label="Open menu" onClick={() => setDrawer(true)}>☰</button>
       </header>
