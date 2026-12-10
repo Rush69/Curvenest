@@ -2,7 +2,7 @@
 // Program ID DFWCc4baTZkjvP2zJnccEwkLEotLL7mB4LpACsye2FqL — never mainnet.
 import { AnchorProvider, BN, Program } from "@coral-xyz/anchor";
 import type { Idl } from "@coral-xyz/anchor";
-import { Connection, PublicKey, SystemProgram, Transaction, type SendOptions } from "@solana/web3.js";
+import { Connection, PublicKey, SystemProgram, Transaction, type SendOptions, type Signer } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import idlJson from "../idl/pump_learn.json";
 import { MAX_SUPPLY_BASE } from "./curve";
@@ -10,6 +10,10 @@ import { MAX_SUPPLY_BASE } from "./curve";
 export const PROGRAM_ID = new PublicKey("DFWCc4baTZkjvP2zJnccEwkLEotLL7mB4LpACsye2FqL");
 export const RPC_URL = "https://api.devnet.solana.com";
 export const EXPLORER = "https://explorer.solana.com";
+
+/** Rent-exempt minimum for a 165-byte token account (~0.00204 SOL). A first buy
+ *  or swap-buy pays this when the buyer has no ATA yet for the mint. */
+export const ATA_RENT_LAMPORTS = 2_039_280n;
 
 export const connection = new Connection(RPC_URL, "confirmed");
 
@@ -101,75 +105,135 @@ export async function fetchPool(mint: PublicKey, provider?: AnchorProvider): Pro
   }
 }
 
+/** A transaction that has been SENT (not yet confirmed), with the blockhash it
+ *  was sent with. The caller confirms with the blockhash strategy, so a
+ *  confirmation failure can be told apart: "blockhash expired" means the tx can
+ *  never land (nothing was sent), while a timeout means it may still land. */
+export interface SentTx {
+  signature: string;
+  blockhash: string;
+  lastValidBlockHeight: number;
+}
+
+/** Build a transaction from an Anchor methods builder, fetch a fresh blockhash,
+ *  sign (wallet + any extra signers), send, and return the sent transaction.
+ *  Does NOT confirm — the caller does that, so a confirmation timeout still
+ *  leaves the signature in hand for recovery. NOTE: the blockhash is baked in
+ *  at sign time, so a very slow wallet approval can still expire it before the
+ *  send — that case surfaces as a "blockhash not found" send error, and the
+ *  caller should offer a retry (nothing was sent). */
+async function sendTx(
+  provider: AnchorProvider,
+  txPromise: Promise<Transaction>,
+  extraSigners: Signer[] = [],
+): Promise<SentTx> {
+  const tx = await txPromise;
+  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("finalized");
+  tx.recentBlockhash = blockhash;
+  tx.feePayer = provider.wallet.publicKey;
+  for (const s of extraSigners) tx.partialSign(s);
+  const signed = await provider.wallet.signTransaction(tx);
+  const signature = await connection.sendRawTransaction(signed.serialize());
+  return { signature, blockhash, lastValidBlockHeight };
+}
+
 /** Build + send initialize_curve. Mint keypair is generated here and returned with the signature. */
 export async function createTokenTx(
   provider: AnchorProvider,
   mintKp: { publicKey: PublicKey; secretKey: Uint8Array },
-) {
+): Promise<SentTx> {
   const program = getProgram(provider);
   const { curve, vault, feeVault } = pdas(mintKp.publicKey);
-  const sig = await program.methods
-    .initializeCurve(bn(1000), bn(1), bn(MAX_SUPPLY_BASE))
-    .accounts({
-      payer: provider.wallet.publicKey,
-      mint: mintKp.publicKey,
-      curve,
-      vault,
-      feeVault,
-      systemProgram: SystemProgram.programId,
-      tokenProgram: TOKEN_PROGRAM_ID,
-    })
-    .signers([mintKp as never])
-    .rpc();
-  return sig;
+  return sendTx(
+    provider,
+    program.methods
+      .initializeCurve(bn(1000), bn(1), bn(MAX_SUPPLY_BASE))
+      .accounts({
+        payer: provider.wallet.publicKey,
+        mint: mintKp.publicKey,
+        curve,
+        vault,
+        feeVault,
+        systemProgram: SystemProgram.programId,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .transaction(),
+    [mintKp as unknown as Signer],
+  );
 }
 
-export async function buyTx(provider: AnchorProvider, mint: PublicKey, amountBase: bigint, maxLamports: bigint) {
+export async function buyTx(provider: AnchorProvider, mint: PublicKey, amountBase: bigint, maxLamports: bigint): Promise<SentTx> {
   const program = getProgram(provider);
   const { curve, vault, feeVault } = pdas(mint);
   const buyerAta = getAssociatedTokenAddressSync(mint, provider.wallet.publicKey);
-  return program.methods
-    .buy(bn(amountBase), bn(maxLamports))
-    .accounts({ buyer: provider.wallet.publicKey, mint, curve, vault, feeVault, buyerAta, tokenProgram: TOKEN_PROGRAM_ID })
-    .rpc();
+  return sendTx(
+    provider,
+    program.methods
+      .buy(bn(amountBase), bn(maxLamports))
+      .accounts({ buyer: provider.wallet.publicKey, mint, curve, vault, feeVault, buyerAta, tokenProgram: TOKEN_PROGRAM_ID })
+      .transaction(),
+  );
 }
 
-export async function sellTx(provider: AnchorProvider, mint: PublicKey, amountBase: bigint, minLamportsOut: bigint) {
+export async function sellTx(provider: AnchorProvider, mint: PublicKey, amountBase: bigint, minLamportsOut: bigint): Promise<SentTx> {
   const program = getProgram(provider);
   const { curve, vault, feeVault } = pdas(mint);
   const sellerAta = getAssociatedTokenAddressSync(mint, provider.wallet.publicKey);
-  return program.methods
-    .sell(bn(amountBase), bn(minLamportsOut))
-    .accounts({ seller: provider.wallet.publicKey, mint, curve, vault, feeVault, sellerAta, tokenProgram: TOKEN_PROGRAM_ID })
-    .rpc();
+  return sendTx(
+    provider,
+    program.methods
+      .sell(bn(amountBase), bn(minLamportsOut))
+      .accounts({ seller: provider.wallet.publicKey, mint, curve, vault, feeVault, sellerAta, tokenProgram: TOKEN_PROGRAM_ID })
+      .transaction(),
+  );
 }
 
-export async function migrateTx(provider: AnchorProvider, mint: PublicKey) {
+export async function migrateTx(provider: AnchorProvider, mint: PublicKey): Promise<SentTx> {
   const program = getProgram(provider);
   const { curve, vault, pool, poolAta } = pdas(mint);
-  return program.methods
-    .migrate()
-    .accounts({ migrator: provider.wallet.publicKey, mint, curve, vault, pool, poolAta, tokenProgram: TOKEN_PROGRAM_ID })
-    .rpc();
+  return sendTx(
+    provider,
+    program.methods
+      .migrate()
+      .accounts({ migrator: provider.wallet.publicKey, mint, curve, vault, pool, poolAta, tokenProgram: TOKEN_PROGRAM_ID })
+      .transaction(),
+  );
 }
 
-export async function swapTx(provider: AnchorProvider, mint: PublicKey, amountIn: bigint, minOut: bigint, isBuy: boolean) {
+export async function swapTx(provider: AnchorProvider, mint: PublicKey, amountIn: bigint, minOut: bigint, isBuy: boolean): Promise<SentTx> {
   const program = getProgram(provider);
   const { curve, pool, poolAta, feeVault } = pdas(mint);
   const traderAta = getAssociatedTokenAddressSync(mint, provider.wallet.publicKey);
-  return program.methods
-    .swap(bn(amountIn), bn(minOut), isBuy)
-    .accounts({ trader: provider.wallet.publicKey, mint, curve, pool, poolAta, traderAta, feeVault, tokenProgram: TOKEN_PROGRAM_ID })
-    .rpc();
+  return sendTx(
+    provider,
+    program.methods
+      .swap(bn(amountIn), bn(minOut), isBuy)
+      .accounts({ trader: provider.wallet.publicKey, mint, curve, pool, poolAta, traderAta, feeVault, tokenProgram: TOKEN_PROGRAM_ID })
+      .transaction(),
+  );
 }
 
-export async function collectFeesTx(provider: AnchorProvider, mint: PublicKey) {
+export async function collectFeesTx(provider: AnchorProvider, mint: PublicKey): Promise<SentTx> {
   const program = getProgram(provider);
   const { curve, feeVault } = pdas(mint);
-  return program.methods
-    .collectFees()
-    .accounts({ creator: provider.wallet.publicKey, mint, curve, feeVault })
-    .rpc();
+  return sendTx(
+    provider,
+    program.methods
+      .collectFees()
+      .accounts({ creator: provider.wallet.publicKey, mint, curve, feeVault })
+      .transaction(),
+  );
+}
+
+/** Does the owner's ATA for this mint exist? null = unknown (RPC error). */
+export async function doesTokenAccountExist(mint: PublicKey, owner: PublicKey): Promise<boolean | null> {
+  try {
+    const ata = getAssociatedTokenAddressSync(mint, owner);
+    const info = await connection.getAccountInfo(ata);
+    return info !== null;
+  } catch {
+    return null;
+  }
 }
 
 export async function getTokenBalance(mint: PublicKey, owner: PublicKey): Promise<bigint | null> {
@@ -177,8 +241,28 @@ export async function getTokenBalance(mint: PublicKey, owner: PublicKey): Promis
     const ata = getAssociatedTokenAddressSync(mint, owner);
     const bal = await connection.getTokenAccountBalance(ata);
     return BigInt(bal.value.amount);
+  } catch (e) {
+    // "could not find account" means the ATA simply doesn't exist yet — a
+    // genuine zero. Any other failure (network/RPC) is unknown, not zero.
+    if (e instanceof Error && /could not find account/i.test(e.message)) return 0n;
+    return null;
+  }
+}
+
+/** True when an error message means the transaction's blockhash expired: the
+ *  transaction can never land, so it is definitively dead (not "unknown"). */
+export function isBlockhashExpiredError(msg: string): boolean {
+  return /block height exceeded|blockhash not found|blockhash expired/i.test(msg);
+}
+
+/** Has the blockhash for a sent transaction expired? True means the transaction
+ *  can never land. False on RPC error (unknown, not "still valid"). */
+export async function isTxExpired(lastValidBlockHeight: number): Promise<boolean> {
+  try {
+    const height = await connection.getBlockHeight("finalized");
+    return height > lastValidBlockHeight;
   } catch {
-    return 0n;
+    return false;
   }
 }
 

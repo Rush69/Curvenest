@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Component, useMemo, useState, type ReactNode } from "react";
 import { ConnectionProvider, WalletProvider } from "@solana/wallet-adapter-react";
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter, SolflareWalletAdapter } from "@solana/wallet-adapter-wallets";
@@ -19,6 +19,31 @@ export type Route =
   | { page: "watchlist" }
   | { page: "activity" }
   | { page: "portfolio" };
+
+/** A render throw (e.g. an absurd amount breaking quote math) must show a
+ *  fallback with a reload button, never a blank page. */
+export class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: "" };
+  }
+  static getDerivedStateFromError(err: unknown) {
+    return { hasError: true, message: err instanceof Error ? err.message : String(err) };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="card" role="alert" style={{ maxWidth: 640, margin: "40px auto" }}>
+          <h3>Something went wrong</h3>
+          <p>The page hit an unexpected error. Your wallet and tokens are unaffected — this is a display error only.</p>
+          <p className="small muted">{this.state.message}</p>
+          <button className="btn btn-primary" onClick={() => window.location.reload()}>Reload page</button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export default function App() {
   const [route, setRoute] = useState<Route>({ page: "explore" });

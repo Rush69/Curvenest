@@ -3,13 +3,15 @@ import { TokenAvatar } from "./Logo";
 import { formatTokens } from "../lib/curve";
 
 export function TokenCard({
-  token, supply, onOpen,
+  token, supply, threshold, onOpen,
 }: {
   token: LocalToken;
   supply: bigint | null;
+  /** On-chain graduation threshold for this token (null while loading). */
+  threshold: bigint | null;
   onOpen: () => void;
 }) {
-  const progress = supply === null ? null : Number((supply * 10000n) / 800_000_000_000n) / 100;
+  const progress = supply === null || threshold === null || threshold === 0n ? null : Number((supply * 10000n) / threshold) / 100;
   return (
     <article className="card token-card" onClick={onOpen} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") onOpen(); }}>
       <div className="card-head">
@@ -20,7 +22,7 @@ export function TokenCard({
         </div>
       </div>
       {token.description && <p className="small muted">{token.description}</p>}
-      <div className="kv"><span className="k">Sold on curve</span><span className="v">{supply === null ? "Loading…" : `${formatTokens(supply)} / 800,000`}</span></div>
+      <div className="kv"><span className="k">Sold on curve</span><span className="v">{supply === null || threshold === null ? "Loading…" : `${formatTokens(supply)} / ${formatTokens(threshold)}`}</span></div>
       <div className="progress-wrap">
         <div className="progress-bar"><div className="progress-fill" style={{ width: `${progress === null ? 0 : Math.min(100, progress)}%` }} /></div>
       </div>

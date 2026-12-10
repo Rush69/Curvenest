@@ -3,8 +3,9 @@ import { useAnchorWallet, useConnection, useWallet } from "@solana/wallet-adapte
 import { Keypair } from "@solana/web3.js";
 import { avatarColorFor } from "../lib/store";
 import { clearDraft, getDraft, saveDraft, saveLocalToken, saveLocalTx } from "../lib/store";
-import { PROGRAM_ID, checkSignatureStatus, createTokenTx, explorerAddressUrl, explorerTxUrl, makeProvider } from "../lib/solana";
+import { PROGRAM_ID, checkSignatureStatus, createTokenTx, explorerAddressUrl, explorerTxUrl, isBlockhashExpiredError, isTxExpired, makeProvider, type SentTx } from "../lib/solana";
 import { TokenAvatar } from "../components/Logo";
+import { TradeErrorBox } from "../components/TradePanel";
 import type { Route } from "../App";
 
 type CreateStatus = "draft" | "awaiting" | "submitted" | "confirming" | "success" | "failed" | "unknown";
@@ -48,6 +49,7 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
   const [touched, setTouched] = useState(false);
   const [status, setStatus] = useState<CreateStatus>("draft");
   const [sig, setSig] = useState<string | null>(null);
+  const [lastValidBlockHeight, setLastValidBlockHeight] = useState<number | null>(null);
   const [mintAddr, setMintAddr] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedProg, setCopiedProg] = useState(false);
@@ -76,27 +78,39 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
     setStatus("awaiting");
     const mintKp = Keypair.generate();
     setMintAddr(mintKp.publicKey.toBase58());
+    // Local, not state: the signature of THIS create. State `sig` is stale
+    // inside this closure until the next render, so the catch must test this
+    // variable — never the state — to decide "unknown" vs "failed".
+    let sent: SentTx | null = null;
     try {
-      const signature = await createTokenTx(makeProvider(anchorWallet), mintKp);
-      setSig(signature);
+      sent = await createTokenTx(makeProvider(anchorWallet), mintKp);
+      setSig(sent.signature);
+      setLastValidBlockHeight(sent.lastValidBlockHeight);
       setStatus("submitted");
       setStatus("confirming");
-      const conf = await connection.confirmTransaction(signature, "finalized");
+      const conf = await connection.confirmTransaction(
+        { signature: sent.signature, blockhash: sent.blockhash, lastValidBlockHeight: sent.lastValidBlockHeight },
+        "finalized",
+      );
       if (conf.value.err) throw new Error("Transaction failed on-chain.");
       setStatus("success");
       saveLocalToken({
         mint: mintKp.publicKey.toBase58(), name: name.trim(), symbol: symbol.trim(),
-        description: description.trim(), creator: publicKey.toBase58(), createdAt: Date.now(), signature,
+        description: description.trim(), creator: publicKey.toBase58(), createdAt: Date.now(), signature: sent.signature,
       });
       saveLocalTx({
-        signature, mint: mintKp.publicKey.toBase58(), side: "create",
+        signature: sent.signature, mint: mintKp.publicKey.toBase58(), side: "create",
         input: "Create token", output: `${name.trim()} ($${symbol.trim()})`,
         status: "success", timestamp: Date.now(), wallet: publicKey.toBase58(),
       });
       clearDraft();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (sig) {
+      if (isBlockhashExpiredError(msg)) {
+        // The blockhash expired: the transaction can never land. Nothing was sent.
+        setStatus("failed");
+        setError("Transaction expired before it could confirm — the blockhash is no longer valid. Nothing was sent. Try again.");
+      } else if (sent) {
         setStatus("unknown");
         setError(`Transaction status unknown (RPC timeout or wallet issue). Signature saved — check its status. Do not resend automatically. ${msg}`);
       } else {
@@ -119,6 +133,15 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
     } else if (st === "failed") {
       setStatus("failed");
       setError("Transaction failed on-chain.");
+    } else if (st === "not-found") {
+      // Not found yet: it may still land, or it may have been dropped. The
+      // blockhash validity decides which.
+      if (lastValidBlockHeight !== null && (await isTxExpired(lastValidBlockHeight))) {
+        setStatus("failed");
+        setError("Transaction was dropped — its blockhash expired before it landed. Nothing was sent; you can try again.");
+      } else {
+        setError("Status: not found yet — it may still land, or it may have been dropped; check the explorer link above.");
+      }
     } else {
       setError(`Status: ${st}. Still pending — check again shortly.`);
     }
@@ -226,7 +249,7 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
                 <strong>Warning:</strong> this token is created on Devnet and cannot move to mainnet. Devnet token — has no real market value.
               </div>
               {!connected && <p className="notice err">Connect your wallet (Devnet) to create the token.</p>}
-              {error && <p className="notice err">{error}</p>}
+              {error && <TradeErrorBox message={error} summarize={summarizeCreateError} />}
 
               {(status === "awaiting" || status === "submitted" || status === "confirming" || status === "unknown") && (
                 <div className={`tx-status ${status === "unknown" ? "unknown" : ""}`}>
@@ -266,8 +289,8 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
                 <>
                   <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
                     <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setStep(2)}>← Back</button>
-                    <button className="btn btn-primary" style={{ flex: 2 }} disabled={!connected || !step1Valid || status === "awaiting" || status === "confirming"} onClick={doCreate}>
-                      {status === "awaiting" ? "Waiting for wallet…" : status === "confirming" ? "Confirming…" : "Create Token"}
+                    <button className="btn btn-primary" style={{ flex: 2 }} disabled={!connected || !step1Valid || status === "awaiting" || status === "confirming" || status === "unknown"} onClick={doCreate}>
+                      {status === "awaiting" ? "Waiting for wallet…" : status === "confirming" ? "Confirming…" : status === "unknown" ? "Check status above first" : "Create Token"}
                     </button>
                   </div>
                   <p className="small muted" style={{ marginTop: 10 }}>You&rsquo;ll review the transaction in your wallet before approving it.</p>

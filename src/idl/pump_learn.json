@@ -324,12 +324,12 @@
       "docs": [
         "Create the SPL mint (mint authority = curve PDA), the curve state PDA,",
         "the SOL vault PDA and the fee-vault PDA.",
-        "`base_price`: lamports per whole token at zero supply. Must be > 0.",
-        "`slope`: lamports added to the per-token price per whole token of supply.",
-        "`max_supply`: hard cap on circulating supply, in token base units.",
-        "The curve sells 80% of `max_supply` (`graduation_threshold`); the other",
-        "20% is reserved for the pool. `max_supply` must be large enough that",
-        "both the threshold and the reserve are > 0."
+        "`base_price` and `slope` are FIXED (1,000 and 1 — see FIXED_BASE_PRICE /",
+        "FIXED_SLOPE); any other value is rejected, so every curve prices the",
+        "same way. `max_supply`: hard cap on circulating supply, in token base",
+        "units. The curve sells 80% of `max_supply` (`graduation_threshold`);",
+        "the other 20% is reserved for the pool. `max_supply` must be large",
+        "enough that both the threshold and the reserve are > 0."
       ],
       "discriminator": [
         170,
@@ -1397,6 +1397,16 @@
       "code": 6014,
       "name": "SwapOutputZero",
       "msg": "Swap output is zero"
+    },
+    {
+      "code": 6015,
+      "name": "InvalidCurvePricing",
+      "msg": "Curve pricing is fixed: base_price must be 1000 and slope must be 1"
+    },
+    {
+      "code": 6016,
+      "name": "BuyCostZero",
+      "msg": "Buy cost is zero lamports: amount too small (dust)"
     }
   ],
   "types": [

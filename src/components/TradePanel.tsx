@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAnchorWallet, useWallet } from "@solana/wallet-adapter-react";
 import { LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
 import {
   buyAmountFromBudget, buyTotal, formatSol, formatTokens,
   parseSolToLamports, parseTokensToBase, priceImpactPct, sellPayout,
-  spotPriceLamports, swapBuyQuote, swapSellQuote, GRADUATION_THRESHOLD_BASE,
+  spotPriceLamports, swapBuyQuote, swapSellQuote,
 } from "../lib/curve";
 import {
-  buyTx, checkSignatureStatus, collectFeesTx, connection as devConnection, explorerTxUrl,
-  fetchCurve, fetchPool, getTokenBalance, makeProvider, migrateTx, sellTx, swapTx,
-  type CurveStateData, type PoolStateData,
+  ATA_RENT_LAMPORTS, buyTx, checkSignatureStatus, collectFeesTx, connection as devConnection,
+  doesTokenAccountExist, explorerTxUrl, fetchCurve, fetchPool, getTokenBalance,
+  isBlockhashExpiredError, isTxExpired, makeProvider, migrateTx, sellTx, swapTx,
+  type CurveStateData, type PoolStateData, type SentTx,
 } from "../lib/solana";
-import { saveLocalTx } from "../lib/store";
+import { saveLocalTx, type LocalTx } from "../lib/store";
 
 export type TradeStatus = "idle" | "awaiting" | "submitted" | "confirming" | "success" | "failed" | "unknown";
 
@@ -54,6 +55,10 @@ function summarizeTradeError(msg: string): string {
   if (/0x1773|SupplyCapExceeded/i.test(msg)) return "This buy would exceed the token's max supply.";
   if (/0x1777|GraduationThresholdExceeded/i.test(msg))
     return "This buy would pass the graduation threshold. Reduce the amount — no partial fills.";
+  if (/0x177f|InvalidCurvePricing/i.test(msg))
+    return "Curve pricing must be the standard CurveNest curve (base price 1,000 lamports, slope 1). This creation was rejected.";
+  if (/0x1780|BuyCostZero/i.test(msg))
+    return "That amount is too small — it costs 0 lamports. Enter a larger amount.";
   if (/insufficient funds/i.test(msg))
     return "Insufficient balance for this amount. Check your balance and try a smaller amount.";
   if (/Blockhash not found|blockhash expired/i.test(msg))
@@ -67,13 +72,14 @@ function summarizeTradeError(msg: string): string {
 
 /** Readable error box: summary first, raw log behind "Show details" + Copy.
  *  The raw message contains long unbroken program IDs, so the details block
- *  wraps anywhere and scrolls instead of running off the screen. */
-function TradeErrorBox({ message }: { message: string }) {
+ *  wraps anywhere and scrolls instead of running off the screen.
+ *  `summarize` lets other pages (Create) reuse the box with their own mapper. */
+export function TradeErrorBox({ message, summarize = summarizeTradeError }: { message: string; summarize?: (msg: string) => string }) {
   const [showDetails, setShowDetails] = useState(false);
   const [copied, setCopied] = useState(false);
   return (
     <div className="error-box" role="alert">
-      <div className="error-summary">{summarizeTradeError(message)}</div>
+      <div className="error-summary">{summarize(message)}</div>
       <div className="error-actions">
         <button className="btn btn-ghost btn-sm" onClick={() => setShowDetails((s) => !s)}>
           {showDetails ? "Hide details" : "Show details"}
@@ -95,14 +101,37 @@ function TradeErrorBox({ message }: { message: string }) {
   );
 }
 
+/** Does the connected wallet already have an ATA for this mint? null = unknown
+ *  (not loaded yet, or the RPC check failed). Depends on the base58 strings, not
+ *  the PublicKey objects, so a parent re-render doesn't refetch. */
+function useHasTokenAccount(mint: PublicKey, owner: PublicKey | null) {
+  const [hasAta, setHasAta] = useState<boolean | null>(null);
+  const mintKey = mint.toBase58();
+  const ownerKey = owner?.toBase58() ?? null;
+  useEffect(() => {
+    if (!ownerKey) { setHasAta(null); return; }
+    let cancelled = false;
+    setHasAta(null);
+    doesTokenAccountExist(new PublicKey(mintKey), new PublicKey(ownerKey)).then((v) => {
+      if (!cancelled) setHasAta(v);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mintKey, ownerKey]);
+  return hasAta;
+}
+
 export function TradePanel({
-  mint, curve, pool, tokenBalance, solBalanceLamports, onTraded, onPreview,
+  mint, curve, pool, tokenBalance, tokenBalanceError, solBalanceLamports, onTraded, onPreview,
   stickyFooter,
 }: {
   mint: PublicKey;
   curve: CurveStateData;
   pool: PoolStateData | null;
   tokenBalance: bigint | null;
+  /** True when the token-balance fetch failed (RPC error) — null then means
+   *  "unknown", not zero. Undefined/false while still loading. */
+  tokenBalanceError?: boolean;
   solBalanceLamports: bigint | null;
   onTraded: () => void;
   onPreview: (p: { side: "buy" | "sell"; amountBase: bigint } | null) => void;
@@ -119,26 +148,42 @@ export function TradePanel({
   const [showConfirm, setShowConfirm] = useState(false);
   const [status, setStatus] = useState<TradeStatus>("idle");
   const [sig, setSig] = useState<string | null>(null);
+  const [lastValidBlockHeight, setLastValidBlockHeight] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actual, setActual] = useState<string | null>(null);
   const [migrating, setMigrating] = useState(false);
   const [collecting, setCollecting] = useState(false);
+  /** The tx recorded as "unknown" (if any), so Check status can resolve its
+   *  stored entry to success/failed instead of leaving a stale record. */
+  const unknownTxRef = useRef<LocalTx | null>(null);
 
-  const slipPct = slippage === "custom" ? parseFloat(customSlip) || 0 : parseFloat(slippage);
+  // Custom slippage must be a number in (0, 50]. Anything else is rejected
+  // with an inline error instead of silently becoming 0% (a guard so tight
+  // the trade would almost certainly revert) or a guaranteed revert.
+  const customSlipNum = Number(customSlip);
+  const customSlipValid = slippage !== "custom" || (Number.isFinite(customSlipNum) && customSlipNum > 0 && customSlipNum <= 50);
+  const slipPct = slippage === "custom" ? (customSlipValid ? customSlipNum : 1) : parseFloat(slippage);
+  const slipError = customSlipValid ? null : "Enter a slippage between 0 and 50% (e.g. 3).";
   const graduated = curve.graduated;
   const eligible = !graduated && curve.supply >= curve.graduationThreshold;
-  const remaining = GRADUATION_THRESHOLD_BASE - curve.supply;
+  const remaining = curve.graduationThreshold - curve.supply;
+  /** First buy/swap-buy for this wallet pays the ATA rent (~0.00204 SOL) when
+   *  the buyer has no token account yet. Unknown (null) reserves nothing. */
+  const hasAta = useHasTokenAccount(mint, publicKey);
+  const ataRent = side === "buy" && hasAta === false ? ATA_RENT_LAMPORTS : 0n;
 
   // --- quote (math is synchronous bigint, so no RPC; live from on-chain state) ---
+  // Quotes use the token's OWN on-chain parameters (basePrice/slope), not the
+  // standard 1000/1 — a token created with different parameters quotes correctly.
   const quote: CurveQuote | null = useMemo(() => {
     if (graduated) return null;
-    const spot = spotPriceLamports(curve.supply);
+    const spot = spotPriceLamports(curve.supply, curve.basePrice, curve.slope);
     if (side === "buy") {
       const budget = parseSolToLamports(input);
       if (budget === null || budget <= 0n) return null;
-      const amount = buyAmountFromBudget(curve.supply, budget);
+      const amount = buyAmountFromBudget(curve.supply, budget, curve.basePrice, curve.slope);
       if (amount <= 0n) return null;
-      const { cost, fee, total } = buyTotal(curve.supply, amount);
+      const { cost, fee, total } = buyTotal(curve.supply, amount, curve.basePrice, curve.slope);
       const avg = (Number(cost) / Number(amount)) * 1_000_000;
       const maxLamports = (total * BigInt(Math.round((1 + slipPct / 100) * 1000))) / 1000n;
       return {
@@ -154,14 +199,14 @@ export function TradePanel({
         maxLamports: 0n, minOut: 0n, spot, avg: 0, impact: 0, overThreshold: false, overSupply: true,
       };
     }
-    const { refund, fee, payout } = sellPayout(curve.supply, amount);
+    const { refund, fee, payout } = sellPayout(curve.supply, amount, curve.basePrice, curve.slope);
     const minOut = (payout * BigInt(Math.max(0, Math.round((1 - slipPct / 100) * 1000)))) / 1000n;
     const avg = (Number(refund) / Number(amount)) * 1_000_000;
     return {
       kind: "sell", amount, cost: 0n, refund, fee, total: 0n, payout, maxLamports: 0n, minOut, spot,
       avg, impact: priceImpactPct(spot, avg), overThreshold: false, overSupply: false,
     };
-  }, [input, side, curve.supply, slipPct, graduated, remaining]);
+  }, [input, side, curve.supply, curve.basePrice, curve.slope, curve.graduationThreshold, slipPct, graduated, remaining]);
 
   useEffect(() => {
     if (!graduated && quote && !quote.overSupply) onPreview({ side, amountBase: quote.amount });
@@ -171,13 +216,14 @@ export function TradePanel({
 
   const validation: string | null = (() => {
     if (!connected) return "Connect your wallet to trade (Devnet).";
+    if (slipError) return slipError;
     if (!quote) return null;
     if (graduated) return "This token has graduated — use the pool swap panel.";
     if (quote.overSupply) return "Sell amount exceeds the circulating supply.";
     if (side === "buy") {
       if (quote.overThreshold) return `This buy would pass the graduation threshold (${formatTokens(remaining)} left on the curve). Reduce the amount — no partial fills.`;
-      if (solBalanceLamports !== null && quote.total + NETWORK_FEE_EST > solBalanceLamports)
-        return "Insufficient test SOL balance (including network fee).";
+      if (solBalanceLamports !== null && quote.total + NETWORK_FEE_EST + ataRent > solBalanceLamports)
+        return "Insufficient test SOL balance (including network fee" + (ataRent > 0n ? " and ~0.00204 SOL token-account rent for your first buy" : "") + ").";
     } else {
       if (tokenBalance !== null && quote.amount > tokenBalance) return "Insufficient token balance.";
       if (quote.payout <= 0n) return "Output too small.";
@@ -192,23 +238,31 @@ export function TradePanel({
     setActual(null);
     setStatus("awaiting");
     const provider = makeProvider(anchorWallet);
+    // Local, not state: the signature of THIS trade. State `sig` is stale
+    // inside this closure until the next render, so the catch must test this
+    // variable — never the state — to decide "unknown" vs "failed".
+    let sent: SentTx | null = null;
     try {
-      let signature: string;
       if (side === "buy") {
-        signature = await buyTx(provider, mint, quote.amount, quote.maxLamports);
+        sent = await buyTx(provider, mint, quote.amount, quote.maxLamports);
       } else {
-        signature = await sellTx(provider, mint, quote.amount, quote.minOut);
+        sent = await sellTx(provider, mint, quote.amount, quote.minOut);
       }
-      setSig(signature);
+      setSig(sent.signature);
+      setLastValidBlockHeight(sent.lastValidBlockHeight);
       setStatus("submitted");
       setStatus("confirming");
-      // Success only after FINALIZED.
-      const conf = await devConnection.confirmTransaction(signature, "finalized");
+      // Confirm with the blockhash strategy: a timeout here means the tx may
+      // still land, while a blockhash-expiry error means it never can.
+      const conf = await devConnection.confirmTransaction(
+        { signature: sent.signature, blockhash: sent.blockhash, lastValidBlockHeight: sent.lastValidBlockHeight },
+        "finalized",
+      );
       if (conf.value.err) throw new Error("Transaction failed on-chain.");
       setStatus("success");
       setActual(side === "buy" ? `Bought ${formatTokens(quote.amount)} tokens` : `Sold ${formatTokens(quote.amount)} tokens`);
       saveLocalTx({
-        signature, mint: mint.toBase58(), side,
+        signature: sent.signature, mint: mint.toBase58(), side,
         input: side === "buy" ? `${formatSol(quote.total)} SOL` : `${formatTokens(quote.amount)} tokens`,
         output: side === "buy" ? `${formatTokens(quote.amount)} tokens` : `${formatSol(quote.payout)} SOL`,
         status: "success", timestamp: Date.now(), wallet: publicKey.toBase58(),
@@ -216,9 +270,23 @@ export function TradePanel({
       onTraded();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      // A timeout / user-reject after send is NOT a failure: keep the signature for recovery.
-      if (sig) {
+      if (isBlockhashExpiredError(msg)) {
+        // The blockhash expired: the transaction can never land. Nothing was sent.
+        setStatus("failed");
+        setError("Transaction expired before it could confirm — the blockhash is no longer valid. Nothing was sent. Try again.");
+      } else if (sent) {
+        // Sent but confirmation timed out: it may have landed. Record it as
+        // unknown (Check status can resolve the stored entry) and do NOT
+        // report it as failed — the user must not resend blindly.
         setStatus("unknown");
+        const tx: LocalTx = {
+          signature: sent.signature, mint: mint.toBase58(), side,
+          input: side === "buy" ? `${formatSol(quote.total)} SOL` : `${formatTokens(quote.amount)} tokens`,
+          output: side === "buy" ? `${formatTokens(quote.amount)} tokens` : `${formatSol(quote.payout)} SOL`,
+          status: "unknown", timestamp: Date.now(), wallet: publicKey.toBase58(),
+        };
+        unknownTxRef.current = tx;
+        saveLocalTx(tx);
         setError(`Transaction status unknown (RPC timeout or wallet issue). Signature saved — check its status, do not resend automatically. ${msg}`);
       } else {
         setStatus("failed");
@@ -233,10 +301,32 @@ export function TradePanel({
     if (st === "finalized" || st === "confirmed") {
       setStatus("success");
       setError(null);
+      if (unknownTxRef.current?.signature === sig) {
+        saveLocalTx({ ...unknownTxRef.current, status: "success" });
+        unknownTxRef.current = null;
+      }
       onTraded();
     } else if (st === "failed") {
       setStatus("failed");
       setError("Transaction failed on-chain.");
+      if (unknownTxRef.current?.signature === sig) {
+        saveLocalTx({ ...unknownTxRef.current, status: "failed" });
+        unknownTxRef.current = null;
+      }
+    } else if (st === "not-found") {
+      // Not found yet: it may still land, or it may have been dropped. The
+      // blockhash validity decides which — once the block height passes
+      // lastValidBlockHeight, it can never land.
+      if (lastValidBlockHeight !== null && (await isTxExpired(lastValidBlockHeight))) {
+        setStatus("failed");
+        setError("Transaction was dropped — its blockhash expired before it landed. Nothing was sent; you can try again.");
+        if (unknownTxRef.current?.signature === sig) {
+          saveLocalTx({ ...unknownTxRef.current, status: "failed" });
+          unknownTxRef.current = null;
+        }
+      } else {
+        setError("Status: not found yet — it may still land, or it may have been dropped; check the explorer link above.");
+      }
     } else {
       setError(`Status: ${st}. Still pending — check again shortly.`);
     }
@@ -246,14 +336,35 @@ export function TradePanel({
     if (!anchorWallet) return;
     setMigrating(true);
     setError(null);
+    let sent: SentTx | null = null;
     try {
-      const sig2 = await migrateTx(makeProvider(anchorWallet), mint);
-      setSig(sig2);
-      await devConnection.confirmTransaction(sig2, "finalized");
-      saveLocalTx({ signature: sig2, mint: mint.toBase58(), side: "migrate", input: "—", output: "Graduated to pool", status: "success", timestamp: Date.now() });
+      sent = await migrateTx(makeProvider(anchorWallet), mint);
+      setSig(sent.signature);
+      setLastValidBlockHeight(sent.lastValidBlockHeight);
+      const conf = await devConnection.confirmTransaction(
+        { signature: sent.signature, blockhash: sent.blockhash, lastValidBlockHeight: sent.lastValidBlockHeight },
+        "finalized",
+      );
+      if (conf.value.err) throw new Error("Transaction failed on-chain.");
+      setStatus("success");
+      setActual("Migrated to liquidity pool");
+      saveLocalTx({ signature: sent.signature, mint: mint.toBase58(), side: "migrate", input: "—", output: "Graduated to pool", status: "success", timestamp: Date.now() });
       onTraded();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      if (isBlockhashExpiredError(msg)) {
+        setStatus("failed");
+        setError("Transaction expired before it could confirm — the blockhash is no longer valid. Nothing was sent. Try again.");
+      } else if (sent) {
+        setStatus("unknown");
+        const tx: LocalTx = { signature: sent.signature, mint: mint.toBase58(), side: "migrate", input: "—", output: "Graduated to pool", status: "unknown", timestamp: Date.now() };
+        unknownTxRef.current = tx;
+        saveLocalTx(tx);
+        setError(`Migration status unknown — signature saved, check it before trying again. ${msg}`);
+      } else {
+        setStatus("failed");
+        setError(msg);
+      }
     } finally {
       setMigrating(false);
     }
@@ -263,13 +374,35 @@ export function TradePanel({
     if (!anchorWallet) return;
     setCollecting(true);
     setError(null);
+    let sent: SentTx | null = null;
     try {
-      const sig2 = await collectFeesTx(makeProvider(anchorWallet), mint);
-      await devConnection.confirmTransaction(sig2, "finalized");
-      saveLocalTx({ signature: sig2, mint: mint.toBase58(), side: "collect-fees", input: "—", output: "Fees collected", status: "success", timestamp: Date.now() });
+      sent = await collectFeesTx(makeProvider(anchorWallet), mint);
+      setSig(sent.signature);
+      setLastValidBlockHeight(sent.lastValidBlockHeight);
+      const conf = await devConnection.confirmTransaction(
+        { signature: sent.signature, blockhash: sent.blockhash, lastValidBlockHeight: sent.lastValidBlockHeight },
+        "finalized",
+      );
+      if (conf.value.err) throw new Error("Transaction failed on-chain.");
+      setStatus("success");
+      setActual("Fees collected");
+      saveLocalTx({ signature: sent.signature, mint: mint.toBase58(), side: "collect-fees", input: "—", output: "Fees collected", status: "success", timestamp: Date.now() });
       onTraded();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      if (isBlockhashExpiredError(msg)) {
+        setStatus("failed");
+        setError("Transaction expired before it could confirm — the blockhash is no longer valid. Nothing was sent. Try again.");
+      } else if (sent) {
+        setStatus("unknown");
+        const tx: LocalTx = { signature: sent.signature, mint: mint.toBase58(), side: "collect-fees", input: "—", output: "Fees collected", status: "unknown", timestamp: Date.now() };
+        unknownTxRef.current = tx;
+        saveLocalTx(tx);
+        setError(`Fee-collection status unknown — signature saved, check it before trying again. ${msg}`);
+      } else {
+        setStatus("failed");
+        setError(msg);
+      }
     } finally {
       setCollecting(false);
     }
@@ -282,20 +415,20 @@ export function TradePanel({
   const confirmButton = (
     <button
       className={`btn btn-block ${side === "sell" ? "btn-danger" : "btn-primary"}`}
-      disabled={!connected || !quote || !!validation || status === "awaiting" || status === "confirming"}
+      disabled={!connected || !quote || !!validation || status === "awaiting" || status === "confirming" || status === "unknown"}
       onClick={() => setShowConfirm(true)}
     >
-      {status === "awaiting" ? "Waiting for wallet approval…" : status === "confirming" ? "Confirming…" : side === "buy" ? "Buy" : "Sell"}
+      {status === "awaiting" ? "Waiting for wallet approval…" : status === "confirming" ? "Confirming…" : status === "unknown" ? "Check status above before trading again" : side === "buy" ? "Buy" : "Sell"}
     </button>
   );
   const footerSummary = !quote
     ? "Enter an amount to see the estimate."
     : side === "buy"
-      ? `Min. receive ${formatTokens(quote.minOut)} tokens · Total ${formatSol(quote.total)} SOL (incl. 1% fee)`
+      ? `Max. pay ${formatSol(quote.maxLamports)} SOL · Total ${formatSol(quote.total)} SOL (incl. 1% fee)`
       : `Min. receive ${formatSol(quote.minOut)} SOL · Fee ${formatSol(quote.fee)} SOL (1%)`;
 
   if (graduated) {
-    return <SwapPanel mint={mint} pool={pool} tokenBalance={tokenBalance} solBalanceLamports={solBalanceLamports} onTraded={onTraded} stickyFooter={stickyFooter} />;
+    return <SwapPanel mint={mint} pool={pool} tokenBalance={tokenBalance} tokenBalanceError={tokenBalanceError} solBalanceLamports={solBalanceLamports} onTraded={onTraded} stickyFooter={stickyFooter} />;
   }
 
   return (
@@ -303,13 +436,14 @@ export function TradePanel({
       <h3 style={{ marginTop: 0 }}>Trade</h3>
       {eligible && (
         <div className="banner warn">
-          <strong>Eligible for graduation.</strong> Supply reached 800,000 tokens (100% of the curve).
+          <strong>Eligible for graduation.</strong> Supply reached {formatTokens(curve.graduationThreshold)} tokens (100% of the curve).
           Anyone can migrate this token to the liquidity pool.
           <div style={{ marginTop: 10 }}>
-            <button className="btn btn-primary btn-sm" disabled={!connected || migrating} onClick={doMigrate}>
+            <button className="btn btn-primary btn-sm" disabled={!connected || migrating || status === "unknown"} onClick={doMigrate}>
               {migrating ? <><span className="spinner" /> Migrating…</> : "Migrate to Liquidity Pool"}
             </button>
           </div>
+          <div className="small muted" style={{ marginTop: 6 }}>Migrating costs ~0.001 SOL pool rent, which joins the pool reserves.</div>
         </div>
       )}
       <div className="tabs" role="tablist">
@@ -321,18 +455,21 @@ export function TradePanel({
         <label htmlFor="trade-input">{side === "buy" ? "You pay (SOL)" : "You sell (tokens)"}</label>
         <input
           id="trade-input" className="input" inputMode="decimal" placeholder={side === "buy" ? "0.1" : "100"}
-          value={input} onChange={(e) => setInput(e.target.value)}
+          value={input} onChange={(e) => setInput(e.target.value)} maxLength={20}
         />
         <div className="small muted" style={{ marginTop: 6 }}>
           {side === "buy"
             ? `Balance: ${solBalanceLamports === null ? "—" : `${formatSol(solBalanceLamports)} SOL`} (Devnet test SOL)`
-            : `Balance: ${tokenBalance === null ? "—" : `${formatTokens(tokenBalance)} tokens`}`}
+            : `Balance: ${tokenBalance === null ? (tokenBalanceError ? "unavailable (RPC error)" : "—") : `${formatTokens(tokenBalance)} tokens`}`}
           {" · "}
           <button className="copy-btn" onClick={() => {
             if (side === "buy" && maxBuySol !== null) setInput(maxBuySol.toFixed(4).replace(/0+$/, "").replace(/\.$/, ""));
             else if (side === "sell" && tokenBalance !== null) setInput(formatTokens(tokenBalance));
           }}>MAX</button>
         </div>
+        {side === "sell" && tokenBalanceError && (
+          <p className="notice warn" style={{ marginTop: 8 }}>Token balance unavailable — RPC error, not a zero balance. A sell will be checked on-chain.</p>
+        )}
       </div>
 
       {side === "buy" && (
@@ -349,9 +486,10 @@ export function TradePanel({
           <div className="kv"><span className="k">{side === "buy" ? "Curve cost" : "Curve refund"}</span><span className="v">{formatSol(side === "buy" ? quote.cost : quote.refund)} SOL</span></div>
           <div className="kv"><span className="k">Protocol fee (1%)</span><span className="v">{formatSol(quote.fee)} SOL</span></div>
           <div className="kv"><span className="k">Average price</span><span className="v">{formatSol(Math.round(quote.avg))} SOL / token</span></div>
-          <div className="kv"><span className="k">Price impact</span><span className="v">+{quote.impact.toFixed(2)}% (vs spot — different from slippage)</span></div>
+          <div className="kv"><span className="k">Price impact</span><span className="v">{quote.impact >= 0 ? "+" : ""}{quote.impact.toFixed(2)}% (vs spot — different from slippage)</span></div>
           <div className="kv"><span className="k">Network fee</span><span className="v">~{formatSol(NETWORK_FEE_EST)} SOL (estimated)</span></div>
-          {side === "buy" && <div className="kv"><span className="k">Total to pay</span><span className="v">{formatSol(quote.total)} SOL</span></div>}
+          {side === "buy" && ataRent > 0n && <div className="kv"><span className="k">Token account rent (first buy, one-time)</span><span className="v">~{formatSol(ATA_RENT_LAMPORTS)} SOL</span></div>}
+          {side === "buy" && <div className="kv"><span className="k">Total to pay</span><span className="v">{formatSol(quote.total + ataRent)} SOL</span></div>}
           {side === "buy" && <div className="kv"><span className="k">Max lamports (slippage guard)</span><span className="v">{quote.maxLamports.toString()} lamports</span></div>}
           {side === "sell" && <div className="kv"><span className="k">Minimum received (slippage guard)</span><span className="v">{formatSol(quote.minOut)} SOL</span></div>}
           <p className="notice">Estimated — not the execution price. Quote is computed from the on-chain curve integral.</p>
@@ -366,10 +504,11 @@ export function TradePanel({
           ))}
           <button className={`chip ${slippage === "custom" ? "active" : ""}`} onClick={() => setSlippage("custom")}>Custom</button>
           {slippage === "custom" && (
-            <input className="input" style={{ width: 100, minHeight: 40 }} inputMode="decimal" placeholder="e.g. 3" value={customSlip} onChange={(e) => setCustomSlip(e.target.value)} aria-label="Custom slippage percent" />
+            <input className="input" style={{ width: 100, minHeight: 40 }} inputMode="decimal" placeholder="e.g. 3" value={customSlip} onChange={(e) => setCustomSlip(e.target.value)} aria-label="Custom slippage percent" maxLength={6} />
           )}
         </div>
-        {slipPct >= 5 && <p className="notice warn">High slippage tolerance — the trade may execute at a much worse price.</p>}
+        {slipError && <p className="notice err">{slipError}</p>}
+        {!slipError && slipPct >= 5 && <p className="notice warn">High slippage tolerance — the trade may execute at a much worse price.</p>}
       </div>
 
       {validation && <p className="notice err">{validation}</p>}
@@ -399,7 +538,7 @@ export function TradePanel({
 
       {publicKey && curve.creator.equals(publicKey) && (
         <div style={{ marginTop: 14 }}>
-          <button className="btn btn-ghost btn-sm" disabled={collecting} onClick={doCollectFees}>
+          <button className="btn btn-ghost btn-sm" disabled={collecting || status === "unknown"} onClick={doCollectFees}>
             {collecting ? "Collecting…" : "Collect accrued fees (creator only)"}
           </button>
         </div>
@@ -416,10 +555,11 @@ export function TradePanel({
         <div className="modal-overlay" role="dialog" aria-label="Confirm trade">
           <div className="modal">
             <h3>Review before approval</h3>
-            <div className="kv"><span className="k">You pay</span><span className="v">{side === "buy" ? `${formatSol(quote.total)} SOL` : `${formatTokens(quote.amount)} tokens`}</span></div>
+            <div className="kv"><span className="k">You pay</span><span className="v">{side === "buy" ? `${formatSol(quote.total + ataRent)} SOL` : `${formatTokens(quote.amount)} tokens`}</span></div>
+            {side === "buy" && ataRent > 0n && <div className="kv"><span className="k">— incl. token account rent</span><span className="v">~{formatSol(ATA_RENT_LAMPORTS)} SOL (first buy, one-time)</span></div>}
             <div className="kv"><span className="k">Estimated receive</span><span className="v">{side === "buy" ? `${formatTokens(quote.amount)} tokens` : `${formatSol(quote.payout)} SOL`}</span></div>
-            <div className="kv"><span className="k">Minimum received</span><span className="v">{side === "buy" ? `${formatTokens(quote.amount)} tokens` : `${formatSol(quote.minOut)} SOL`}</span></div>
-            <div className="kv"><span className="k">Price impact</span><span className="v">+{quote.impact.toFixed(2)}%</span></div>
+            <div className="kv"><span className="k">{side === "buy" ? "You receive (exact)" : "Minimum received"}</span><span className="v">{side === "buy" ? `${formatTokens(quote.amount)} tokens` : `${formatSol(quote.minOut)} SOL`}</span></div>
+            <div className="kv"><span className="k">Price impact</span><span className="v">{quote.impact >= 0 ? "+" : ""}{quote.impact.toFixed(2)}%</span></div>
             <div className="kv"><span className="k">Slippage</span><span className="v">{slipPct}%</span></div>
             <div className="kv"><span className="k">Protocol fee (1%)</span><span className="v">{formatSol(quote.fee)} SOL</span></div>
             <div className="kv"><span className="k">Network fee</span><span className="v">~{formatSol(NETWORK_FEE_EST)} SOL (estimated)</span></div>
@@ -436,8 +576,8 @@ export function TradePanel({
 }
 
 /** Post-graduation pool swap panel (constant-product x*y=k, fee 1%). */
-function SwapPanel({ mint, pool, tokenBalance, solBalanceLamports, onTraded, stickyFooter }: {
-  mint: PublicKey; pool: PoolStateData | null; tokenBalance: bigint | null;
+function SwapPanel({ mint, pool, tokenBalance, tokenBalanceError, solBalanceLamports, onTraded, stickyFooter }: {
+  mint: PublicKey; pool: PoolStateData | null; tokenBalance: bigint | null; tokenBalanceError?: boolean;
   solBalanceLamports: bigint | null; onTraded: () => void; stickyFooter?: boolean;
 }) {
   const { publicKey, connected } = useWallet();
@@ -447,7 +587,9 @@ function SwapPanel({ mint, pool, tokenBalance, solBalanceLamports, onTraded, sti
   const [slippage, setSlippage] = useState("1");
   const [status, setStatus] = useState<TradeStatus>("idle");
   const [sig, setSig] = useState<string | null>(null);
+  const [lastValidBlockHeight, setLastValidBlockHeight] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const unknownTxRef = useRef<LocalTx | null>(null);
 
   const slipPct = parseFloat(slippage) || 1;
   const quote = useMemo(() => {
@@ -468,21 +610,44 @@ function SwapPanel({ mint, pool, tokenBalance, solBalanceLamports, onTraded, sti
     return { kind: "sell" as const, tokIn, ...q, minOut };
   }, [input, side, pool, slipPct]);
 
+  /** First swap-buy for this wallet pays the ATA rent when it has no token account yet. */
+  const swapHasAta = useHasTokenAccount(mint, publicKey);
+  const swapAtaRent = side === "buy" && swapHasAta === false ? ATA_RENT_LAMPORTS : 0n;
+
+  const swapValidation: string | null = (() => {
+    if (!connected) return "Connect your wallet to trade (Devnet).";
+    if (!quote) return null;
+    if (quote.kind === "buy") {
+      if (solBalanceLamports !== null && quote.solIn + NETWORK_FEE_EST + swapAtaRent > solBalanceLamports)
+        return "Insufficient test SOL balance (including network fee" + (swapAtaRent > 0n ? " and ~0.00204 SOL token-account rent for your first buy" : "") + ").";
+    } else {
+      if (tokenBalance !== null && quote.tokIn > tokenBalance) return "Insufficient token balance.";
+      if (quote.payout <= 0n) return "Output too small.";
+    }
+    return null;
+  })();
+
   async function executeSwap() {
     if (!anchorWallet || !publicKey || !quote || !pool) return;
     setError(null);
     setStatus("awaiting");
+    // Local, not state: the signature of THIS swap (see executeTrade).
+    let sent: SentTx | null = null;
     try {
-      const signature = quote.kind === "buy"
+      sent = quote.kind === "buy"
         ? await swapTx(makeProvider(anchorWallet), mint, quote.solIn, quote.minOut, true)
         : await swapTx(makeProvider(anchorWallet), mint, quote.tokIn, quote.minOut, false);
-      setSig(signature);
+      setSig(sent.signature);
+      setLastValidBlockHeight(sent.lastValidBlockHeight);
       setStatus("confirming");
-      const conf = await devConnection.confirmTransaction(signature, "finalized");
+      const conf = await devConnection.confirmTransaction(
+        { signature: sent.signature, blockhash: sent.blockhash, lastValidBlockHeight: sent.lastValidBlockHeight },
+        "finalized",
+      );
       if (conf.value.err) throw new Error("Transaction failed on-chain.");
       setStatus("success");
       saveLocalTx({
-        signature, mint: mint.toBase58(), side: side === "buy" ? "swap-buy" : "swap-sell",
+        signature: sent.signature, mint: mint.toBase58(), side: side === "buy" ? "swap-buy" : "swap-sell",
         input: quote.kind === "buy" ? `${formatSol(quote.solIn)} SOL` : `${formatTokens(quote.tokIn)} tokens`,
         output: quote.kind === "buy" ? `${formatTokens(quote.out)} tokens` : `${formatSol(quote.payout)} SOL`,
         status: "success", timestamp: Date.now(), wallet: publicKey.toBase58(),
@@ -490,8 +655,58 @@ function SwapPanel({ mint, pool, tokenBalance, solBalanceLamports, onTraded, sti
       onTraded();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (sig) { setStatus("unknown"); setError(`Status unknown — signature saved, check it, do not resend automatically. ${msg}`); }
-      else { setStatus("failed"); setError(msg); }
+      if (isBlockhashExpiredError(msg)) {
+        setStatus("failed");
+        setError("Transaction expired before it could confirm — the blockhash is no longer valid. Nothing was sent. Try again.");
+      } else if (sent) {
+        setStatus("unknown");
+        const tx: LocalTx = {
+          signature: sent.signature, mint: mint.toBase58(), side: side === "buy" ? "swap-buy" : "swap-sell",
+          input: quote.kind === "buy" ? `${formatSol(quote.solIn)} SOL` : `${formatTokens(quote.tokIn)} tokens`,
+          output: quote.kind === "buy" ? `${formatTokens(quote.out)} tokens` : `${formatSol(quote.payout)} SOL`,
+          status: "unknown", timestamp: Date.now(), wallet: publicKey.toBase58(),
+        };
+        unknownTxRef.current = tx;
+        saveLocalTx(tx);
+        setError(`Status unknown — signature saved, check it, do not resend automatically. ${msg}`);
+      } else {
+        setStatus("failed");
+        setError(msg);
+      }
+    }
+  }
+
+  async function checkSwapStatus() {
+    if (!sig) return;
+    const st = await checkSignatureStatus(sig);
+    if (st === "finalized" || st === "confirmed") {
+      setStatus("success");
+      setError(null);
+      if (unknownTxRef.current?.signature === sig) {
+        saveLocalTx({ ...unknownTxRef.current, status: "success" });
+        unknownTxRef.current = null;
+      }
+      onTraded();
+    } else if (st === "failed") {
+      setStatus("failed");
+      setError("Transaction failed on-chain.");
+      if (unknownTxRef.current?.signature === sig) {
+        saveLocalTx({ ...unknownTxRef.current, status: "failed" });
+        unknownTxRef.current = null;
+      }
+    } else if (st === "not-found") {
+      if (lastValidBlockHeight !== null && (await isTxExpired(lastValidBlockHeight))) {
+        setStatus("failed");
+        setError("Transaction was dropped — its blockhash expired before it landed. Nothing was sent; you can try again.");
+        if (unknownTxRef.current?.signature === sig) {
+          saveLocalTx({ ...unknownTxRef.current, status: "failed" });
+          unknownTxRef.current = null;
+        }
+      } else {
+        setError("Status: not found yet — it may still land, or it may have been dropped; check the explorer link above.");
+      }
+    } else {
+      setError(`Status: ${st}. Still pending — check again shortly.`);
     }
   }
 
@@ -514,16 +729,21 @@ function SwapPanel({ mint, pool, tokenBalance, solBalanceLamports, onTraded, sti
       </div>
       <div className="field">
         <label>{side === "buy" ? "You pay (SOL)" : "You sell (tokens)"}</label>
-        <input className="input" inputMode="decimal" placeholder={side === "buy" ? "0.1" : "100"} value={input} onChange={(e) => setInput(e.target.value)} />
+        <input className="input" inputMode="decimal" placeholder={side === "buy" ? "0.1" : "100"} value={input} onChange={(e) => setInput(e.target.value)} maxLength={20} />
         <div className="small muted" style={{ marginTop: 6 }}>
-          {side === "buy" ? `Balance: ${solBalanceLamports === null ? "—" : `${formatSol(solBalanceLamports)} SOL`}` : `Balance: ${tokenBalance === null ? "—" : `${formatTokens(tokenBalance)} tokens`}`}
+          {side === "buy" ? `Balance: ${solBalanceLamports === null ? "—" : `${formatSol(solBalanceLamports)} SOL`}` : `Balance: ${tokenBalance === null ? (tokenBalanceError ? "unavailable (RPC error)" : "—") : `${formatTokens(tokenBalance)} tokens`}`}
         </div>
+        {side === "sell" && tokenBalanceError && (
+          <p className="notice warn" style={{ marginTop: 8 }}>Token balance unavailable — RPC error, not a zero balance. A sell will be checked on-chain.</p>
+        )}
       </div>
       {quote && (
         <div>
           <div className="kv"><span className="k">Estimated receive</span><span className="v">{quote.kind === "buy" ? `${formatTokens(quote.out)} tokens` : `${formatSol(quote.payout)} SOL`}</span></div>
           <div className="kv"><span className="k">Protocol fee (1%)</span><span className="v">{formatSol(quote.fee)} SOL</span></div>
           <div className="kv"><span className="k">Minimum received (slippage guard)</span><span className="v">{side === "buy" ? `${formatTokens(quote.minOut)} tokens` : `${formatSol(quote.minOut)} SOL`}</span></div>
+          {quote.kind === "buy" && swapAtaRent > 0n && <div className="kv"><span className="k">Token account rent (first buy, one-time)</span><span className="v">~{formatSol(ATA_RENT_LAMPORTS)} SOL</span></div>}
+          {quote.kind === "buy" && <div className="kv"><span className="k">Total to pay</span><span className="v">{formatSol(quote.solIn + swapAtaRent)} SOL</span></div>}
           <p className="notice">Estimated — constant-product quote from on-chain pool reserves.</p>
         </div>
       )}
@@ -535,16 +755,20 @@ function SwapPanel({ mint, pool, tokenBalance, solBalanceLamports, onTraded, sti
           ))}
         </div>
       </div>
+      {swapValidation && <p className="notice err">{swapValidation}</p>}
       {error && <TradeErrorBox message={error} />}
       {!stickyFooter && (
-        <button className={`btn btn-block ${side === "sell" ? "btn-danger" : "btn-primary"}`} disabled={!connected || !quote || status === "awaiting" || status === "confirming"} onClick={executeSwap}>
-          {status === "awaiting" ? "Waiting for wallet approval…" : status === "confirming" ? "Confirming…" : side === "buy" ? "Swap Buy" : "Swap Sell"}
+        <button className={`btn btn-block ${side === "sell" ? "btn-danger" : "btn-primary"}`} disabled={!connected || !quote || !!swapValidation || status === "awaiting" || status === "confirming" || status === "unknown"} onClick={executeSwap}>
+          {status === "awaiting" ? "Waiting for wallet approval…" : status === "confirming" ? "Confirming…" : status === "unknown" ? "Check status above before trading again" : side === "buy" ? "Swap Buy" : "Swap Sell"}
         </button>
       )}
       {sig && status !== "idle" && (
         <div className={`tx-status ${status === "success" ? "success" : status === "failed" ? "failed" : "unknown"}`}>
           <strong>{status === "success" ? "✓ Confirmed (finalized)" : status === "failed" ? "✗ Failed" : status === "unknown" ? "Checking transaction status" : "Confirming…"}</strong>
           <div className="small" style={{ marginTop: 6 }}>Signature: <a href={explorerTxUrl(sig)} target="_blank" rel="noopener noreferrer" className="mono">{sig.slice(0, 20)}…{sig.slice(-8)}</a></div>
+          {status === "unknown" && (
+            <button className="btn btn-ghost btn-sm" style={{ marginTop: 10 }} onClick={checkSwapStatus}>Check status</button>
+          )}
         </div>
       )}
       <p className="notice" style={{ marginTop: 10 }}>Devnet token — has no real market value.</p>
@@ -555,8 +779,8 @@ function SwapPanel({ mint, pool, tokenBalance, solBalanceLamports, onTraded, sti
               ? "Enter an amount to see the estimate."
               : `Min. receive ${quote.kind === "buy" ? `${formatTokens(quote.minOut)} tokens` : `${formatSol(quote.minOut)} SOL`} · Fee ${formatSol(quote.fee)} SOL (1%)`}
           </div>
-          <button className={`btn btn-block ${side === "sell" ? "btn-danger" : "btn-primary"}`} disabled={!connected || !quote || status === "awaiting" || status === "confirming"} onClick={executeSwap}>
-            {status === "awaiting" ? "Waiting for wallet approval…" : status === "confirming" ? "Confirming…" : side === "buy" ? "Swap Buy" : "Swap Sell"}
+          <button className={`btn btn-block ${side === "sell" ? "btn-danger" : "btn-primary"}`} disabled={!connected || !quote || !!swapValidation || status === "awaiting" || status === "confirming" || status === "unknown"} onClick={executeSwap}>
+            {status === "awaiting" ? "Waiting for wallet approval…" : status === "confirming" ? "Confirming…" : status === "unknown" ? "Check status above before trading again" : side === "buy" ? "Swap Buy" : "Swap Sell"}
           </button>
         </div>
       )}

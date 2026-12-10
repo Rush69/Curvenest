@@ -14,7 +14,7 @@ export function ExplorePage({ navigate }: { navigate: (r: Route) => void }) {
   const { connected } = useWallet();
   const { setVisible } = useWalletModal();
   const [tokens, setTokens] = useState<LocalToken[]>(() => getLocalTokens());
-  const [supplies, setSupplies] = useState<Record<string, bigint | null>>({});
+  const [curveInfo, setCurveInfo] = useState<Record<string, { supply: bigint; threshold: bigint } | null>>({});
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("newest");
@@ -23,16 +23,16 @@ export function ExplorePage({ navigate }: { navigate: (r: Route) => void }) {
     setTokens(getLocalTokens());
     let cancelled = false;
     (async () => {
-      const out: Record<string, bigint | null> = {};
+      const out: Record<string, { supply: bigint; threshold: bigint } | null> = {};
       for (const t of getLocalTokens()) {
         try {
           const c = await fetchCurve(new PublicKey(t.mint));
-          out[t.mint] = c ? c.supply : null;
+          out[t.mint] = c ? { supply: c.supply, threshold: c.graduationThreshold } : null;
         } catch {
           out[t.mint] = null;
         }
       }
-      if (!cancelled) setSupplies(out);
+      if (!cancelled) setCurveInfo(out);
     })();
     return () => { cancelled = true; };
   }, []);
@@ -41,14 +41,17 @@ export function ExplorePage({ navigate }: { navigate: (r: Route) => void }) {
     const q = search.trim().toLowerCase();
     let list = tokens.filter((t) => !q || t.name.toLowerCase().includes(q) || t.symbol.toLowerCase().includes(q));
     if (filter === "new") list = list.filter((t) => Date.now() - t.createdAt < 7 * 24 * 3600 * 1000);
-    if (filter === "active") list = list.filter((t) => (supplies[t.mint] ?? 0n) > 0n);
-    if (filter === "graduated") list = list.filter((t) => (supplies[t.mint] ?? 0n) >= 800_000_000_000n);
+    if (filter === "active") list = list.filter((t) => (curveInfo[t.mint]?.supply ?? 0n) > 0n);
+    if (filter === "graduated") list = list.filter((t) => {
+      const c = curveInfo[t.mint];
+      return c ? c.supply >= c.threshold : false;
+    });
     list = [...list].sort((a, b) => {
       if (sort === "activity") return getLocalTxs(b.mint).length - getLocalTxs(a.mint).length || b.createdAt - a.createdAt;
       return b.createdAt - a.createdAt;
     });
     return list;
-  }, [tokens, search, filter, sort, supplies]);
+  }, [tokens, search, filter, sort, curveInfo]);
 
   return (
     <div>
@@ -102,7 +105,7 @@ export function ExplorePage({ navigate }: { navigate: (r: Route) => void }) {
           <p className="small muted">{visible.length} token{visible.length === 1 ? "" : "s"} · prices and progress from on-chain state where available.</p>
           <div className="token-grid">
             {visible.map((t) => (
-              <TokenCard key={t.mint} token={t} supply={supplies[t.mint] ?? null} onOpen={() => navigate({ page: "token", mint: t.mint })} />
+              <TokenCard key={t.mint} token={t} supply={curveInfo[t.mint]?.supply ?? null} threshold={curveInfo[t.mint]?.threshold ?? null} onOpen={() => navigate({ page: "token", mint: t.mint })} />
             ))}
           </div>
         </>

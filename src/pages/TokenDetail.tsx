@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
-import { GRADUATION_THRESHOLD_BASE, formatSol, formatTokens, spotPriceLamports } from "../lib/curve";
+import { formatSol, formatTokens, spotPriceLamports } from "../lib/curve";
 import {
   explorerAddressUrl, explorerTxUrl, fetchCurve, fetchOnChainHistory, fetchPool,
   getTokenBalance, type CurveStateData, type PoolStateData,
@@ -27,6 +27,7 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
   const [tokenBalance, setTokenBalance] = useState<bigint | null>(null);
+  const [tokenBalanceError, setTokenBalanceError] = useState(false);
   const [solBalance, setSolBalance] = useState<bigint | null>(null);
   const [solError, setSolError] = useState(false);
   const [preview, setPreview] = useState<{ side: "buy" | "sell"; amountBase: bigint } | null>(null);
@@ -51,7 +52,11 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
     setUpdatedAt(new Date());
     setLoading(false);
     if (publicKey) {
-      setTokenBalance(await getTokenBalance(mint, publicKey));
+      // getTokenBalance returns null only on RPC error (a missing ATA is 0n),
+      // so null here means "unknown" — never present it as a zero balance.
+      const tb = await getTokenBalance(mint, publicKey);
+      setTokenBalance(tb);
+      setTokenBalanceError(tb === null);
       try { setSolBalance(BigInt(await connection.getBalance(publicKey))); setSolError(false); }
       catch { setSolError(true); }
     }
@@ -66,10 +71,14 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
     return <div className="card empty"><h3>Invalid mint address</h3><p>This link does not contain a valid Solana mint address.</p></div>;
   }
 
-  const progress = curve ? Number((curve.supply * 10000n) / GRADUATION_THRESHOLD_BASE) / 100 : 0;
+  // Progress and prices use this token's OWN on-chain parameters, not the
+  // standard 1000/1/800,000 — a token created with different parameters
+  // displays its real numbers.
+  const progress = curve ? Number((curve.supply * 10000n) / curve.graduationThreshold) / 100 : 0;
   const status = !curve ? "Loading" : curve.graduated ? "Graduated" : curve.supply >= curve.graduationThreshold ? "Eligible" : "Bonding";
-  const spot = curve ? spotPriceLamports(curve.supply) : 0n;
+  const spot = curve ? spotPriceLamports(curve.supply, curve.basePrice, curve.slope) : 0n;
   const marketCapSol = curve ? (Number(spot) / 1_000_000_000) * (Number(curve.supply) / 1_000_000) : 0;
+  const gradPct = curve && curve.maxSupply > 0n ? Number((curve.graduationThreshold * 10000n) / curve.maxSupply) / 100 : 0;
 
   return (
     <div>
@@ -103,13 +112,13 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
             <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
               <div><div className="tiny muted">PRICE (MARGINAL, ON-CHAIN)</div><div style={{ fontSize: 24, fontWeight: 700 }}>{formatSol(spot)} SOL</div></div>
               <div><div className="tiny muted">MARKET CAP (ON-CHAIN)</div><div style={{ fontSize: 24, fontWeight: 700 }}>{marketCapSol.toFixed(4)} SOL</div><div className="tiny muted">price × supply · On-chain</div></div>
-              <div><div className="tiny muted">SUPPLY SOLD</div><div style={{ fontSize: 24, fontWeight: 700 }}>{formatTokens(curve.supply)} / 800,000</div></div>
+              <div><div className="tiny muted">SUPPLY SOLD</div><div style={{ fontSize: 24, fontWeight: 700 }}>{formatTokens(curve.supply)} / {formatTokens(curve.graduationThreshold)}</div></div>
             </div>
             <p className="small muted" style={{ marginTop: 8 }}>Source: On-chain · updated {updatedAt ? updatedAt.toLocaleTimeString() : "—"} · Devnet token — has no real market value.</p>
             <div className="progress-wrap">
               <div className="progress-bar"><div className="progress-fill" style={{ width: `${Math.min(100, progress)}%` }} /></div>
             </div>
-            <div className="small">{progress.toFixed(1)}% bonded · {status === "Graduated" ? "Graduated — trading via liquidity pool" : status === "Eligible" ? "Eligible for graduation — migrate to pool" : "Bonding — graduation at 800,000 sold"}</div>
+            <div className="small">{progress.toFixed(1)}% bonded · {status === "Graduated" ? "Graduated — trading via liquidity pool" : status === "Eligible" ? "Eligible for graduation — migrate to pool" : `Bonding — graduation at ${formatTokens(curve.graduationThreshold)} sold`}</div>
             <button className="btn btn-ghost btn-sm" style={{ marginTop: 10 }} onClick={refresh}>Refresh on-chain data</button>
           </div>
 
@@ -136,7 +145,7 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
                   <p className="muted">No chart data — past prices aren&rsquo;t recorded for Devnet tokens. The bonding-curve chart below shows the price function instead.</p>
                 </div>
               </div>
-              <TradePanel mint={mint} curve={curve} pool={pool} tokenBalance={tokenBalance} solBalanceLamports={solBalance} onTraded={refresh} onPreview={setPreview} />
+              <TradePanel mint={mint} curve={curve} pool={pool} tokenBalance={tokenBalance} tokenBalanceError={tokenBalanceError} solBalanceLamports={solBalance} onTraded={refresh} onPreview={setPreview} />
             </div>
           )}
 
@@ -144,12 +153,12 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
             <div className="two-col">
               <div className="card">
                 <h3>Bonding Curve</h3>
-                <p className="small muted">P(S) = 1000 + 1·S lamports per token. Price rises linearly with supply sold. This is the price function — not a price prediction.</p>
-                <CurveChart supply={curve.supply} preview={preview} />
-                <div className="kv"><span className="k">Base price</span><span className="v">1,000 lamports / token</span></div>
-                <div className="kv"><span className="k">Slope</span><span className="v">1 lamport / token²</span></div>
-                <div className="kv"><span className="k">Graduation threshold</span><span className="v">800,000 tokens (80% of 1,000,000)</span></div>
-                <div className="kv"><span className="k">Pool reserve</span><span className="v">200,000 tokens</span></div>
+                <p className="small muted">P(S) = {curve.basePrice.toString()} + {curve.slope.toString()}·S lamports per token. Price rises linearly with supply sold. This is the price function — not a price prediction.</p>
+                <CurveChart supply={curve.supply} preview={preview} basePrice={curve.basePrice} slope={curve.slope} threshold={curve.graduationThreshold} graduationPct={gradPct} />
+                <div className="kv"><span className="k">Base price</span><span className="v">{Number(curve.basePrice).toLocaleString("en-US")} lamports / token</span></div>
+                <div className="kv"><span className="k">Slope</span><span className="v">{Number(curve.slope).toLocaleString("en-US")} lamport / token²</span></div>
+                <div className="kv"><span className="k">Graduation threshold</span><span className="v">{formatTokens(curve.graduationThreshold)} tokens ({gradPct}% of {formatTokens(curve.maxSupply)})</span></div>
+                <div className="kv"><span className="k">Pool reserve</span><span className="v">{formatTokens(curve.maxSupply - curve.graduationThreshold)} tokens</span></div>
                 <div className="kv"><span className="k">Fee</span><span className="v">1% on buy / sell / swap</span></div>
                 {curve.graduated && pool && (
                   <div className="banner" style={{ marginTop: 12 }}>
@@ -157,7 +166,7 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
                   </div>
                 )}
               </div>
-              <TradePanel mint={mint} curve={curve} pool={pool} tokenBalance={tokenBalance} solBalanceLamports={solBalance} onTraded={refresh} onPreview={setPreview} />
+              <TradePanel mint={mint} curve={curve} pool={pool} tokenBalance={tokenBalance} tokenBalanceError={tokenBalanceError} solBalanceLamports={solBalance} onTraded={refresh} onPreview={setPreview} />
             </div>
           )}
 
@@ -222,6 +231,7 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
             <div className="card">
               <h3>Holders</h3>
               <p className="muted">Holder data not available — holder records aren&rsquo;t kept for Devnet tokens. Holder counts and distribution are not shown rather than invented.</p>
+              {publicKey && tokenBalanceError && <p className="notice warn">Balance unavailable — RPC error, not a zero balance.</p>}
               {publicKey && tokenBalance !== null && (
                 <div className="kv"><span className="k">Your balance</span><span className="v">{formatTokens(tokenBalance)} {symbol} (On-chain)</span></div>
               )}

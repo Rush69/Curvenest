@@ -85,7 +85,7 @@ export function PortfolioPage({ navigate }: { navigate: (r: Route) => void }) {
           const pool = curve.graduated ? await fetchPool(new PublicKey(mintStr)) : null;
           const sellValue = curve.graduated
             ? (pool ? swapSellQuote(pool.reserveSol, pool.reserveToken, balance).payout : 0n)
-            : sellPayout(curve.supply, balance).payout;
+            : sellPayout(curve.supply, balance, curve.basePrice, curve.slope).payout;
           const local = getLocalToken(mintStr);
           return {
             mint: mintStr,
@@ -166,7 +166,7 @@ export function PortfolioPage({ navigate }: { navigate: (r: Route) => void }) {
                     ? (h.pool.reserveSol * 1_000_000n) / h.pool.reserveToken
                     : h.curve.graduated
                       ? null
-                      : spotPriceLamports(h.curve.supply);
+                      : spotPriceLamports(h.curve.supply, h.curve.basePrice, h.curve.slope);
                 const share = total > 0n ? Number((h.sellValue * 1000n + total / 2n) / total) / 10 : null;
                 return (
                   <article

@@ -29,28 +29,30 @@ export function feeOf(amount: bigint, feeBps = FEE_BPS): bigint {
   return (amount * feeBps) / BPS_DENOMINATOR;
 }
 
-/** Total a buyer pays for `amount` at `supply`: cost + fee. */
-export function buyTotal(supply: bigint, amount: bigint): { cost: bigint; fee: bigint; total: bigint } {
-  const cost = buyCost(supply, amount);
+/** Total a buyer pays for `amount` at `supply`: cost + fee.
+ *  `basePrice`/`slope` default to the standard curve; pass the on-chain values
+ *  for tokens created with non-standard parameters. */
+export function buyTotal(supply: bigint, amount: bigint, basePrice = BASE_PRICE, slope = SLOPE): { cost: bigint; fee: bigint; total: bigint } {
+  const cost = buyCost(supply, amount, basePrice, slope);
   const fee = feeOf(cost);
   return { cost, fee, total: cost + fee };
 }
 
 /** Refund (lamports, before fee) for selling `amount` at `supply` = integral over [supply-amount, supply]. */
-export function sellRefund(supply: bigint, amount: bigint): bigint {
-  return buyCost(supply - amount, amount);
+export function sellRefund(supply: bigint, amount: bigint, basePrice = BASE_PRICE, slope = SLOPE): bigint {
+  return buyCost(supply - amount, amount, basePrice, slope);
 }
 
 /** What a seller receives for `amount` at `supply`: refund - fee. */
-export function sellPayout(supply: bigint, amount: bigint): { refund: bigint; fee: bigint; payout: bigint } {
-  const refund = sellRefund(supply, amount);
+export function sellPayout(supply: bigint, amount: bigint, basePrice = BASE_PRICE, slope = SLOPE): { refund: bigint; fee: bigint; payout: bigint } {
+  const refund = sellRefund(supply, amount, basePrice, slope);
   const fee = feeOf(refund);
   return { refund, fee, payout: refund - fee };
 }
 
 /** Spot (marginal) price per whole token at `supply`, in lamports. */
-export function spotPriceLamports(supply: bigint): bigint {
-  return BASE_PRICE + SLOPE * (supply / SCALE);
+export function spotPriceLamports(supply: bigint, basePrice = BASE_PRICE, slope = SLOPE): bigint {
+  return basePrice + slope * (supply / SCALE);
 }
 
 /**
@@ -60,23 +62,37 @@ export function spotPriceLamports(supply: bigint): bigint {
  * cost(q) via the bigint integral — decrementing (and, if room, incrementing)
  * until cost(q) + fee is the largest amount that fits the budget.
  */
-export function buyAmountFromBudget(supply: bigint, budgetLamports: bigint): bigint {
+export function buyAmountFromBudget(supply: bigint, budgetLamports: bigint, basePrice = BASE_PRICE, slope = SLOPE): bigint {
   if (budgetLamports <= 0n) return 0n;
+  // A budget too large to represent as a float (e.g. a pasted 300-digit number)
+  // cannot be inverted — return 0 instead of throwing inside a render.
+  if (!Number.isFinite(Number(budgetLamports))) return 0n;
   // Cost cap: cost + floor(cost/100) <= budget  =>  cost <= budget * 100 / 101 (approx, floor-safe).
   const costCap = (budgetLamports * 100n) / 101n;
-  const a = Number(BASE_PRICE);
-  const b = Number(SLOPE);
-  const s = Number(supply) / 1_000_000;
-  const c = Number(costCap);
-  const disc = (a + b * s) * (a + b * s) + 2 * b * c;
-  const qWhole = (-(a + b * s) + Math.sqrt(disc)) / b;
-  let q = BigInt(Math.max(0, Math.floor(qWhole * 1_000_000)));
+  let q: bigint;
+  if (slope === 0n) {
+    // Flat price: cost = basePrice * q / SCALE — invert exactly in bigint
+    // (the float path below would divide by zero).
+    q = basePrice === 0n ? 0n : (costCap * SCALE) / basePrice;
+  } else {
+    const a = Number(basePrice);
+    const b = Number(slope);
+    const s = Number(supply) / 1_000_000;
+    const c = Number(costCap);
+    const disc = (a + b * s) * (a + b * s) + 2 * b * c;
+    const qWhole = (-(a + b * s) + Math.sqrt(disc)) / b;
+    q = BigInt(Math.max(0, Math.floor(qWhole * 1_000_000)));
+  }
   // Validate + adjust against the exact bigint integral.
-  while (q > 0n && buyTotal(supply, q).total > budgetLamports) q -= 1n;
+  let downGuard = 0;
+  while (q > 0n && buyTotal(supply, q, basePrice, slope).total > budgetLamports && downGuard < 1_000_000) {
+    q -= 1n;
+    downGuard += 1;
+  }
   // q can only be a few base units short of the true max (fee floor <= 1 lamport
   // of slack); step up while the next base unit still fits. Bounded loop guard.
   let guard = 0;
-  while (guard < 10_000 && buyTotal(supply, q + 1n).total <= budgetLamports) {
+  while (guard < 10_000 && buyTotal(supply, q + 1n, basePrice, slope).total <= budgetLamports) {
     q += 1n;
     guard += 1;
   }
@@ -127,17 +143,20 @@ export function swapSellQuote(reserveSol: bigint, reserveToken: bigint, tokenIn:
 
 // ---- Parsing / formatting (display layer only; math above stays bigint) ----
 
-/** Parse a decimal SOL string ("0.5", "1.25") to lamports bigint. Returns null on bad input. */
+/** Parse a decimal SOL string ("0.5", "1.25") to lamports bigint. Returns null on bad input.
+ *  Grouping characters (commas, underscores, spaces — e.g. a balance copied from
+ *  the Portfolio page, "16,925.852754") are stripped first, so a paste still quotes. */
 export function parseSolToLamports(input: string): bigint | null {
-  const s = input.trim();
+  const s = input.trim().replace(/[,_\s]/g, "");
   if (!/^\d+(\.\d{1,9})?$/.test(s)) return null;
   const [whole, frac = ""] = s.split(".");
   return BigInt(whole) * LAMPORTS_PER_SOL + BigInt(frac.padEnd(9, "0") || "0");
 }
 
-/** Parse a decimal token string (max 6 decimals) to base units bigint. Returns null on bad input. */
+/** Parse a decimal token string (max 6 decimals) to base units bigint. Returns null on bad input.
+ *  Grouping characters are stripped first (see parseSolToLamports). */
 export function parseTokensToBase(input: string): bigint | null {
-  const s = input.trim();
+  const s = input.trim().replace(/[,_\s]/g, "");
   if (!/^\d+(\.\d{1,6})?$/.test(s)) return null;
   const [whole, frac = ""] = s.split(".");
   return BigInt(whole) * SCALE + BigInt(frac.padEnd(6, "0") || "0");

@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
+import { PublicKey } from "@solana/web3.js";
 import { getLocalTokens, getLocalTxs, getWatchlist } from "../lib/store";
-import { explorerTxUrl } from "../lib/solana";
+import { explorerTxUrl, fetchCurve } from "../lib/solana";
 import { TokenCard } from "../components/TokenCard";
 import { TxHistoryCard } from "../components/TxCards";
 import { useIsMobile } from "../lib/useIsMobile";
@@ -50,6 +52,24 @@ export function ActivityPage({ navigate }: { navigate: (r: Route) => void }) {
 export function WatchlistPage({ navigate }: { navigate: (r: Route) => void }) {
   const list = getWatchlist();
   const tokens = getLocalTokens().filter((t) => list.includes(t.mint));
+  const [curveInfo, setCurveInfo] = useState<Record<string, { supply: bigint; threshold: bigint } | null>>({});
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const out: Record<string, { supply: bigint; threshold: bigint } | null> = {};
+      for (const t of tokens) {
+        try {
+          const c = await fetchCurve(new PublicKey(t.mint));
+          out[t.mint] = c ? { supply: c.supply, threshold: c.graduationThreshold } : null;
+        } catch {
+          out[t.mint] = null;
+        }
+      }
+      if (!cancelled) setCurveInfo(out);
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list.join(",")]);
   return (
     <div>
       <div className="hero"><h1>Watchlist</h1><p>Tokens you starred. Stored locally in this browser.</p></div>
@@ -62,7 +82,7 @@ export function WatchlistPage({ navigate }: { navigate: (r: Route) => void }) {
       ) : (
         <div className="token-grid">
           {tokens.map((t) => (
-            <TokenCard key={t.mint} token={t} supply={null} onOpen={() => navigate({ page: "token", mint: t.mint })} />
+            <TokenCard key={t.mint} token={t} supply={curveInfo[t.mint]?.supply ?? null} threshold={curveInfo[t.mint]?.threshold ?? null} onOpen={() => navigate({ page: "token", mint: t.mint })} />
           ))}
         </div>
       )}
