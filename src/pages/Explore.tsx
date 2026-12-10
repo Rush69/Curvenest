@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { PublicKey } from "@solana/web3.js";
+import { useWallet } from "@solana/wallet-adapter-react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { getLocalTokens, getLocalTxs, type LocalToken } from "../lib/store";
 import { fetchCurve } from "../lib/solana";
 import { TokenCard } from "../components/TokenCard";
@@ -9,6 +11,8 @@ type Filter = "all" | "new" | "active" | "graduated";
 type Sort = "newest" | "activity";
 
 export function ExplorePage({ navigate }: { navigate: (r: Route) => void }) {
+  const { connected } = useWallet();
+  const { setVisible } = useWalletModal();
   const [tokens, setTokens] = useState<LocalToken[]>(() => getLocalTokens());
   const [supplies, setSupplies] = useState<Record<string, bigint | null>>({});
   const [search, setSearch] = useState("");
@@ -49,8 +53,8 @@ export function ExplorePage({ navigate }: { navigate: (r: Route) => void }) {
   return (
     <div>
       <div className="hero">
-        <h1>Find your next community.</h1>
-        <p>Launch and trade tokens on a bonding curve — from creation to graduation. All on Solana Devnet, with test SOL.</p>
+        <h1>Create and trade tokens on Solana Devnet</h1>
+        <p>Buy and sell tokens on a curve: the price changes as people buy. Use test SOL only. Devnet tokens have no real-world value.</p>
       </div>
       <div className="banner">
         <strong>You're on Devnet — this is a test playground.</strong><br />
@@ -74,11 +78,20 @@ export function ExplorePage({ navigate }: { navigate: (r: Route) => void }) {
       </div>
 
       {tokens.length === 0 ? (
-        <div className="card empty">
-          <h3>No tokens yet — create the first one</h3>
-          <p>No tokens have been created through this app yet. Tokens are listed from this browser's local record — there is no indexer.</p>
-          <button className="btn btn-primary" onClick={() => navigate({ page: "create" })}>Create your first token</button>
-        </div>
+        <>
+          <div className="card empty">
+            <h3>Get started on Devnet</h3>
+            <p>
+              {connected
+                ? <>You&rsquo;re connected. Get free test SOL from <a href="https://faucet.solana.com" target="_blank" rel="noopener noreferrer">faucet.solana.com</a> if your balance is low — you&rsquo;ll need test SOL before you can create or trade tokens.</>
+                : <>First, connect Phantom or Solflare and switch to Solana Devnet. Then get free test SOL from <a href="https://faucet.solana.com" target="_blank" rel="noopener noreferrer">faucet.solana.com</a>. You&rsquo;ll need both before you can create or trade tokens.</>}
+            </p>
+            {connected
+              ? <a className="btn btn-primary" href="https://faucet.solana.com" target="_blank" rel="noopener noreferrer">Get test SOL</a>
+              : <button className="btn btn-primary" onClick={() => setVisible(true)}>Connect wallet</button>}
+          </div>
+          <p className="small muted" style={{ marginTop: 12 }}>Explore only shows tokens recorded in this browser. Tokens created in another browser or on another device won&rsquo;t appear here.</p>
+        </>
       ) : visible.length === 0 ? (
         <div className="card empty">
           <h3>No tokens match</h3>

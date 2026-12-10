@@ -133,7 +133,7 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
                 </div>
                 <div className="card">
                   <h3>Price chart</h3>
-                  <p className="muted">No chart data — no price-history indexer exists for Devnet tokens. The bonding-curve chart below shows the price function instead.</p>
+                  <p className="muted">No chart data — past prices aren&rsquo;t recorded for Devnet tokens. The bonding-curve chart below shows the price function instead.</p>
                 </div>
               </div>
               <TradePanel mint={mint} curve={curve} pool={pool} tokenBalance={tokenBalance} solBalanceLamports={solBalance} onTraded={refresh} onPreview={setPreview} />
@@ -221,7 +221,7 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
           {tab === "holders" && (
             <div className="card">
               <h3>Holders</h3>
-              <p className="muted">Holder data not available — there is no holder indexer for Devnet tokens. Holder counts and distribution are not shown rather than invented.</p>
+              <p className="muted">Holder data not available — holder records aren&rsquo;t kept for Devnet tokens. Holder counts and distribution are not shown rather than invented.</p>
               {publicKey && tokenBalance !== null && (
                 <div className="kv"><span className="k">Your balance</span><span className="v">{formatTokens(tokenBalance)} {symbol} (On-chain)</span></div>
               )}
