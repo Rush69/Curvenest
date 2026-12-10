@@ -25,6 +25,18 @@ function validateDescription(v: string): string | null {
   return null;
 }
 
+/** Short, readable explanation for the two failures a first-time tester hits most:
+ *  an expired blockhash after a long wallet-approval flow, and an empty wallet. */
+function summarizeCreateError(msg: string): string {
+  if (/blockhash not found/i.test(msg)) {
+    return "The transaction expired while waiting for wallet approval — the blockhash only stays valid about a minute. Tap Try again and confirm quickly in your wallet.";
+  }
+  if (/insufficient (lamports|funds)|insufficient balance|attempt to debit/i.test(msg)) {
+    return "Your wallet has no devnet SOL. Get free test SOL from faucet.solana.com first, then try again.";
+  }
+  return msg;
+}
+
 export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
   const { connection } = useConnection();
   const { publicKey, connected } = useWallet();
@@ -88,7 +100,7 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
         setError(`Transaction status unknown (RPC timeout or wallet issue). Signature saved — check its status. Do not resend automatically. ${msg}`);
       } else {
         setStatus("failed");
-        setError(msg);
+        setError(summarizeCreateError(msg));
       }
     }
   }
