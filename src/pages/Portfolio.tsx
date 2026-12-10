@@ -136,7 +136,7 @@ export function PortfolioPage({ navigate }: { navigate: (r: Route) => void }) {
           <div className="card" style={{ marginBottom: 16 }}>
             <div className="kv"><span className="k">Total value</span>{loading && holdings === null ? <span className="v">Loading…</span> : <CopyableSol lamports={total} className="v num copyable" copyKey="total" copiedKey={copiedKey} onCopy={copyExact} />}</div>
             <div className="kv"><span className="k">SOL (Devnet test SOL)</span>{solBalance === null ? <span className="v">Loading…</span> : <CopyableSol lamports={solBalance} className="v num copyable" copyKey="sol" copiedKey={copiedKey} onCopy={copyExact} />}</div>
-            <div className="kv"><span className="k">Tokens, if sold now</span>{loading && holdings === null ? <span className="v">Loading…</span> : <CopyableSol lamports={totalSellValue} className="v num copyable" copyKey="tokens" copiedKey={copiedKey} onCopy={copyExact} />}</div>
+            <div className="kv"><span className="k">Estimated sell value</span>{loading && holdings === null ? <span className="v">Loading…</span> : <CopyableSol lamports={totalSellValue} className="v num copyable" copyKey="tokens" copiedKey={copiedKey} onCopy={copyExact} />}</div>
             <p className="tiny muted" style={{ marginTop: 10 }}>Devnet estimates only. Tokens have no real-world value. Sell values are after the 1% fee.</p>
             <button className="btn btn-ghost btn-sm" style={{ marginTop: 10 }} onClick={load} disabled={loading}>{loading ? "Refreshing…" : "Refresh"}</button>
             <div className="tiny muted" style={{ marginTop: 8 }}>Balances are read from the chain. Tap any SOL value to copy its exact amount.</div>
