@@ -42,8 +42,8 @@ function summarizeTradeError(msg: string): string {
     return "Status unknown — the transaction may have gone through. Check its status before trying again; do not resend.";
   if (/failed on-chain/i.test(msg))
     return "Transaction failed on-chain. No tokens or SOL were transferred (only the network fee was spent).";
-  if (/user rejected|rejected by user|declined/i.test(msg))
-    return "You declined the transaction in your wallet. Nothing was sent.";
+  if (/user rejected|rejected by user|declined|user cancelled|cancelled by user|not signed/i.test(msg))
+    return "The wallet didn't approve the transaction — nothing was sent. If the wallet app opened without an approval screen, try again: it sometimes doesn't appear on the first try.";
   if (/0x1772|SlippageExceeded/i.test(msg))
     return "Price moved — the payout fell below your slippage limit. Try again or raise the slippage tolerance.";
   if (/0x1774|InsufficientSupply/i.test(msg)) return "Amount exceeds the circulating supply.";
@@ -156,6 +156,14 @@ export function TradePanel({
   /** The tx recorded as "unknown" (if any), so Check status can resolve its
    *  stored entry to success/failed instead of leaving a stale record. */
   const unknownTxRef = useRef<LocalTx | null>(null);
+  /** The error box wrapper: when an error appears (e.g. the wallet sign
+   *  failed), scroll it into view — in the mobile bottom sheet it otherwise
+   *  sits below the quote rows, below the fold, and the user sees only an
+   *  idle Buy button with no message. */
+  const errorBoxRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (error) errorBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [error]);
 
   // Custom slippage must be a number in (0, 50]. Anything else is rejected
   // with an inline error instead of silently becoming 0% (a guard so tight
@@ -512,7 +520,7 @@ export function TradePanel({
       </div>
 
       {validation && <p className="notice err">{validation}</p>}
-      {error && <TradeErrorBox message={error} />}
+      {error && (<div ref={errorBoxRef}><TradeErrorBox message={error} /></div>)}
 
       {!stickyFooter && confirmButton}
       <p className="notice" style={{ marginTop: 10 }}>Devnet token — has no real market value. Devnet only — no real funds move here.</p>
@@ -590,6 +598,11 @@ function SwapPanel({ mint, pool, tokenBalance, tokenBalanceError, solBalanceLamp
   const [lastValidBlockHeight, setLastValidBlockHeight] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const unknownTxRef = useRef<LocalTx | null>(null);
+  /** Same as the curve panel: scroll the error box into view when it appears. */
+  const swapErrorBoxRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (error) swapErrorBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [error]);
 
   const slipPct = parseFloat(slippage) || 1;
   const quote = useMemo(() => {
@@ -756,7 +769,7 @@ function SwapPanel({ mint, pool, tokenBalance, tokenBalanceError, solBalanceLamp
         </div>
       </div>
       {swapValidation && <p className="notice err">{swapValidation}</p>}
-      {error && <TradeErrorBox message={error} />}
+      {error && (<div ref={swapErrorBoxRef}><TradeErrorBox message={error} /></div>)}
       {!stickyFooter && (
         <button className={`btn btn-block ${side === "sell" ? "btn-danger" : "btn-primary"}`} disabled={!connected || !quote || !!swapValidation || status === "awaiting" || status === "confirming" || status === "unknown"} onClick={executeSwap}>
           {status === "awaiting" ? "Waiting for wallet approval…" : status === "confirming" ? "Confirming…" : status === "unknown" ? "Check status above before trading again" : side === "buy" ? "Swap Buy" : "Swap Sell"}
