@@ -234,6 +234,18 @@ p { margin: 0 0 12px; }
 .hamburger { display: none; background: none; border: none; color: var(--text); font-size: 24px; min-width: 44px; min-height: 44px; }
 .mobile-trade-bar { display: none; }
 .trade-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+/* Sticky trade footer (mobile bottom sheet): compact summary + Confirm pinned
+ * above the keyboard. In-flow last child of the panel card, so it never
+ * permanently covers content — it sticks only while the sheet scrolls. */
+.trade-footer {
+  position: sticky; bottom: 0; z-index: 5;
+  background: var(--surface);
+  margin: 14px -20px -20px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 14px 14px;
+}
+.trade-footer-summary { font-size: 13px; color: var(--muted); margin-bottom: 8px; overflow-wrap: anywhere; }
 .table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .table th, .table td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .table th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
@@ -274,7 +286,7 @@ p { margin: 0 0 12px; }
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 91;
     max-height: 92dvh; overflow-y: auto;
     background: var(--bg); border-top: 1px solid var(--border);
-    border-radius: 16px 16px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+    border-radius: 16px 16px 0 0; padding: 16px 16px env(safe-area-inset-bottom);
   }
   body.create-form .bottom-nav { display: none; }
   body.create-form .content { padding-bottom: 24px; }

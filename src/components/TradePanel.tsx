@@ -36,6 +36,7 @@ interface CurveQuote {
 
 export function TradePanel({
   mint, curve, pool, tokenBalance, solBalanceLamports, onTraded, onPreview,
+  stickyFooter,
 }: {
   mint: PublicKey;
   curve: CurveStateData;
@@ -44,6 +45,9 @@ export function TradePanel({
   solBalanceLamports: bigint | null;
   onTraded: () => void;
   onPreview: (p: { side: "buy" | "sell"; amountBase: bigint } | null) => void;
+  /** When true (mobile bottom sheet), the confirm button + compact summary
+   *  render as a sticky footer at the end of the card instead of in-flow. */
+  stickyFooter?: boolean;
 }) {
   const { publicKey, connected } = useWallet();
   const anchorWallet = useAnchorWallet();
@@ -214,8 +218,23 @@ export function TradePanel({
     ? Math.max(0, Number(solBalanceLamports - 10_000_000n) / LAMPORTS_PER_SOL)
     : null;
 
+  const confirmButton = (
+    <button
+      className={`btn btn-block ${side === "sell" ? "btn-danger" : "btn-primary"}`}
+      disabled={!connected || !quote || !!validation || status === "awaiting" || status === "confirming"}
+      onClick={() => setShowConfirm(true)}
+    >
+      {status === "awaiting" ? "Waiting for wallet approval…" : status === "confirming" ? "Confirming…" : side === "buy" ? "Buy" : "Sell"}
+    </button>
+  );
+  const footerSummary = !quote
+    ? "Enter an amount to see the estimate."
+    : side === "buy"
+      ? `Est. receive ${formatTokens(quote.amount)} tokens · Total ${formatSol(quote.total)} SOL (incl. 1% fee)`
+      : `Est. receive ${formatSol(quote.payout)} SOL · Fee ${formatSol(quote.fee)} SOL (1%)`;
+
   if (graduated) {
-    return <SwapPanel mint={mint} pool={pool} tokenBalance={tokenBalance} solBalanceLamports={solBalanceLamports} onTraded={onTraded} />;
+    return <SwapPanel mint={mint} pool={pool} tokenBalance={tokenBalance} solBalanceLamports={solBalanceLamports} onTraded={onTraded} stickyFooter={stickyFooter} />;
   }
 
   return (
@@ -295,13 +314,7 @@ export function TradePanel({
       {validation && <p className="notice err">{validation}</p>}
       {error && <p className="notice err">{error}</p>}
 
-      <button
-        className={`btn btn-block ${side === "sell" ? "btn-danger" : "btn-primary"}`}
-        disabled={!connected || !quote || !!validation || status === "awaiting" || status === "confirming"}
-        onClick={() => setShowConfirm(true)}
-      >
-        {status === "awaiting" ? "Waiting for wallet approval…" : status === "confirming" ? "Confirming…" : side === "buy" ? "Buy" : "Sell"}
-      </button>
+      {!stickyFooter && confirmButton}
       <p className="notice" style={{ marginTop: 10 }}>Devnet token — has no real market value. Devnet only — no real funds move here.</p>
 
       {status !== "idle" && sig && (
@@ -331,6 +344,13 @@ export function TradePanel({
         </div>
       )}
 
+      {stickyFooter && (
+        <div className="trade-footer">
+          <div className="trade-footer-summary">{footerSummary}</div>
+          {confirmButton}
+        </div>
+      )}
+
       {showConfirm && quote && !quote.overSupply && (
         <div className="modal-overlay" role="dialog" aria-label="Confirm trade">
           <div className="modal">
@@ -355,9 +375,9 @@ export function TradePanel({
 }
 
 /** Post-graduation pool swap panel (constant-product x*y=k, fee 1%). */
-function SwapPanel({ mint, pool, tokenBalance, solBalanceLamports, onTraded }: {
+function SwapPanel({ mint, pool, tokenBalance, solBalanceLamports, onTraded, stickyFooter }: {
   mint: PublicKey; pool: PoolStateData | null; tokenBalance: bigint | null;
-  solBalanceLamports: bigint | null; onTraded: () => void;
+  solBalanceLamports: bigint | null; onTraded: () => void; stickyFooter?: boolean;
 }) {
   const { publicKey, connected } = useWallet();
   const anchorWallet = useAnchorWallet();
@@ -455,9 +475,11 @@ function SwapPanel({ mint, pool, tokenBalance, solBalanceLamports, onTraded }: {
         </div>
       </div>
       {error && <p className="notice err">{error}</p>}
-      <button className={`btn btn-block ${side === "sell" ? "btn-danger" : "btn-primary"}`} disabled={!connected || !quote || status === "awaiting" || status === "confirming"} onClick={executeSwap}>
-        {status === "awaiting" ? "Waiting for wallet approval…" : status === "confirming" ? "Confirming…" : side === "buy" ? "Swap Buy" : "Swap Sell"}
-      </button>
+      {!stickyFooter && (
+        <button className={`btn btn-block ${side === "sell" ? "btn-danger" : "btn-primary"}`} disabled={!connected || !quote || status === "awaiting" || status === "confirming"} onClick={executeSwap}>
+          {status === "awaiting" ? "Waiting for wallet approval…" : status === "confirming" ? "Confirming…" : side === "buy" ? "Swap Buy" : "Swap Sell"}
+        </button>
+      )}
       {sig && status !== "idle" && (
         <div className={`tx-status ${status === "success" ? "success" : status === "failed" ? "failed" : "unknown"}`}>
           <strong>{status === "success" ? "✓ Confirmed (finalized)" : status === "failed" ? "✗ Failed" : status === "unknown" ? "Checking transaction status" : "Confirming…"}</strong>
@@ -465,6 +487,18 @@ function SwapPanel({ mint, pool, tokenBalance, solBalanceLamports, onTraded }: {
         </div>
       )}
       <p className="notice" style={{ marginTop: 10 }}>Devnet token — has no real market value.</p>
+      {stickyFooter && (
+        <div className="trade-footer">
+          <div className="trade-footer-summary">
+            {!quote
+              ? "Enter an amount to see the estimate."
+              : `Est. receive ${quote.kind === "buy" ? `${formatTokens(quote.out)} tokens` : `${formatSol(quote.payout)} SOL`} · Fee ${formatSol(quote.fee)} SOL (1%)`}
+          </div>
+          <button className={`btn btn-block ${side === "sell" ? "btn-danger" : "btn-primary"}`} disabled={!connected || !quote || status === "awaiting" || status === "confirming"} onClick={executeSwap}>
+            {status === "awaiting" ? "Waiting for wallet approval…" : status === "confirming" ? "Confirming…" : side === "buy" ? "Swap Buy" : "Swap Sell"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

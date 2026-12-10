@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import type { PublicKey } from "@solana/web3.js";
@@ -34,6 +34,7 @@ export function MobileTradeBar({
   progress: number;
 }) {
   const [open, setOpen] = useState(false);
+  const sheetRef = useRef<HTMLDivElement>(null);
   const { connected } = useWallet();
   const { setVisible } = useWalletModal();
   const graduated = curve.graduated;
@@ -58,6 +59,44 @@ export function MobileTradeBar({
     };
   }, [open ]);
 
+  // Keyboard-aware sheet: don't rely on dvh alone — Android Chrome's keyboard
+  // may overlay the page instead of resizing it. Size/position the sheet from
+  // the visual viewport so it sits above the keyboard, and scroll the focused
+  // amount field into view when the keyboard opens.
+  useEffect(() => {
+    if (!open) return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      const el = sheetRef.current;
+      if (!el) return;
+      const kbOffset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      el.style.maxHeight = `${Math.max(240, vv.height * 0.92)}px`;
+      el.style.bottom = `${kbOffset}px`;
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, [open ]);
+
+  useEffect(() => {
+    if (!open) return;
+    const sheet = sheetRef.current;
+    if (!sheet) return;
+    const onFocusIn = (e: FocusEvent) => {
+      const t = e.target as HTMLElement;
+      if (sheet.contains(t)) {
+        window.setTimeout(() => t.scrollIntoView({ block: "nearest", behavior: "smooth" }), 250);
+      }
+    };
+    sheet.addEventListener("focusin", onFocusIn);
+    return () => sheet.removeEventListener("focusin", onFocusIn);
+  }, [open ]);
+
   return (
     <>
       <div className="mobile-trade-bar">
@@ -68,7 +107,7 @@ export function MobileTradeBar({
       {open && (
         <>
           <div className="sheet-overlay" onClick={() => setOpen(false)} />
-          <div className="trade-sheet" role="dialog" aria-label="Trade">
+          <div className="trade-sheet" ref={sheetRef} role="dialog" aria-label="Trade">
             <div className="trade-sheet-head">
               <div style={{ minWidth: 0 }}>
                 <strong>{name} <span className="muted">${symbol}</span></strong>
@@ -84,6 +123,7 @@ export function MobileTradeBar({
               mint={mint} curve={curve} pool={pool}
               tokenBalance={tokenBalance} solBalanceLamports={solBalanceLamports}
               onTraded={onTraded} onPreview={onPreview}
+              stickyFooter
             />
           </div>
         </>
