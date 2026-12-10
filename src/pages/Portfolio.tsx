@@ -4,7 +4,7 @@ import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { fetchCurve, fetchPool, type CurveStateData, type PoolStateData } from "../lib/solana";
-import { formatSol, formatSolShort, formatTokens, sellPayout, spotPriceLamports, swapSellQuote } from "../lib/curve";
+import { formatSol, formatSolShort, formatTokensGrouped, sellPayout, spotPriceLamports, swapSellQuote } from "../lib/curve";
 import { getLocalToken } from "../lib/store";
 import { TokenAvatar } from "../components/Logo";
 import type { Route } from "../App";
@@ -159,7 +159,7 @@ export function PortfolioPage({ navigate }: { navigate: (r: Route) => void }) {
             <div className="token-grid">
               {sorted.map((h) => {
                 // Per-token price is far below 0.0001 SOL, so 4-decimal SOL would
-                // round it to zero — show exact lamports instead.
+                // round it to zero — show full-precision SOL, with exact lamports below.
                 const priceLamports =
                   h.curve.graduated && h.pool
                     ? (h.pool.reserveSol * 1_000_000n) / h.pool.reserveToken
@@ -186,8 +186,8 @@ export function PortfolioPage({ navigate }: { navigate: (r: Route) => void }) {
                       </div>
                       <span className="card-chevron" aria-hidden>›</span>
                     </div>
-                    <div className="kv"><span className="k">Balance</span><span className="v num">{formatTokens(h.balance)} {h.symbol}</span></div>
-                    <div className="kv"><span className="k">Price now</span><span className="v num">{priceLamports === null ? "—" : `${Number(priceLamports).toLocaleString("en-US")} lamports / token`}</span></div>
+                    <div className="kv"><span className="k">Balance</span><span className="v num">{formatTokensGrouped(h.balance)} {h.symbol}</span></div>
+                    <div className="kv"><span className="k">Price now</span><span className="v">{priceLamports === null ? "—" : <><span className="num">{formatSol(priceLamports)} SOL / token</span><br /><span className="tiny muted">{Number(priceLamports).toLocaleString("en-US")} lamports</span></>}</span></div>
                     <div className="kv"><span className="k">{h.curve.graduated ? "Swap value" : "Sell value"}</span><span className="v"><CopyableSol lamports={h.sellValue} className="num copyable" copyKey={`sell-${h.mint}`} copiedKey={copiedKey} onCopy={copyExact} /><br /><span className="tiny muted">{share === null ? "—" : `${share.toFixed(1)}% of total`}</span></span></div>
                     {!h.known && <div className="tiny muted" style={{ marginTop: 8 }}>Not in this browser&rsquo;s records — tap to open.</div>}
                   </article>

@@ -46,7 +46,8 @@ export default function App() {
                 {route.page === "activity" && <ActivityPage navigate={navigate} />}
                 {route.page === "portfolio" && <PortfolioPage navigate={navigate} />}
                 <p className="footer-note">
-                  CurveNest · Solana Devnet only · Test SOL, test tokens — no real value. Program: DFWCc4baTZkjvP2zJnccEwkLEotLL7mB4LpACsye2FqL
+                  CurveNest · Solana Devnet only · Test SOL, test tokens — no real value. Program:{" "}
+                  <a href="https://explorer.solana.com/address/DFWCc4baTZkjvP2zJnccEwkLEotLL7mB4LpACsye2FqL?cluster=devnet" target="_blank" rel="noreferrer" title="DFWCc4baTZkjvP2zJnccEwkLEotLL7mB4LpACsye2FqL">DFWC…ye2FqL</a>
                 </p>
               </main>
             </div>

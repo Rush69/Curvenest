@@ -285,6 +285,7 @@ p { margin: 0 0 12px; }
 .how-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin: 16px 0; }
 .how-step-num { font-size: 28px; font-weight: 800; color: var(--lime); }
 .footer-note { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+.footer-note a { color: inherit; }
 @media (max-width: 1199px) {
   .sidebar { width: 76px; padding: 20px 8px; }
   .sidebar .side-label, .sidebar h4, .sidebar .side-info { display: none; }

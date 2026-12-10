@@ -153,6 +153,19 @@ export function formatSol(lamports: bigint | number): string {
   return `${neg ? "-" : ""}${whole.toString()}${frac ? "." + frac : ""}`;
 }
 
+/** Format token base units like formatTokens, but with thousands separators
+ *  on the whole part ("16,925.852754") for scanning. Display-only — do not
+ *  feed back into amount inputs (the parser does not accept commas). */
+export function formatTokensGrouped(base: bigint | number): string {
+  const s = formatTokens(base);
+  const dot = s.indexOf(".");
+  const whole = dot === -1 ? s : s.slice(0, dot);
+  const frac = dot === -1 ? "" : s.slice(dot);
+  const sign = whole.startsWith("-") ? "-" : "";
+  const digits = sign ? whole.slice(1) : whole;
+  return sign + digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + frac;
+}
+
 /** Format lamports as SOL rounded to 4 decimals (e.g. "2.9797"), for quick scanning.
  *  Trailing zeros are trimmed ("2.5", not "2.5000"). Use formatSol for the exact value. */
 export function formatSolShort(lamports: bigint | number): string {
