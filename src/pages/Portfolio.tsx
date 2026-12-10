@@ -167,7 +167,7 @@ export function PortfolioPage({ navigate }: { navigate: (r: Route) => void }) {
                     : h.curve.graduated
                       ? null
                       : spotPriceLamports(h.curve.supply);
-                const share = total > 0n ? Number((h.sellValue * 1000n) / total) / 10 : null;
+                const share = total > 0n ? Number((h.sellValue * 1000n + total / 2n) / total) / 10 : null;
                 return (
                   <article
                     key={h.mint}

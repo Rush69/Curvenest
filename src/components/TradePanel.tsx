@@ -291,8 +291,8 @@ export function TradePanel({
   const footerSummary = !quote
     ? "Enter an amount to see the estimate."
     : side === "buy"
-      ? `Est. receive ${formatTokens(quote.amount)} tokens · Total ${formatSol(quote.total)} SOL (incl. 1% fee)`
-      : `Est. receive ${formatSol(quote.payout)} SOL · Fee ${formatSol(quote.fee)} SOL (1%)`;
+      ? `Min. receive ${formatTokens(quote.minOut)} tokens · Total ${formatSol(quote.total)} SOL (incl. 1% fee)`
+      : `Min. receive ${formatSol(quote.minOut)} SOL · Fee ${formatSol(quote.fee)} SOL (1%)`;
 
   if (graduated) {
     return <SwapPanel mint={mint} pool={pool} tokenBalance={tokenBalance} solBalanceLamports={solBalanceLamports} onTraded={onTraded} stickyFooter={stickyFooter} />;
@@ -553,7 +553,7 @@ function SwapPanel({ mint, pool, tokenBalance, solBalanceLamports, onTraded, sti
           <div className="trade-footer-summary">
             {!quote
               ? "Enter an amount to see the estimate."
-              : `Est. receive ${quote.kind === "buy" ? `${formatTokens(quote.out)} tokens` : `${formatSol(quote.payout)} SOL`} · Fee ${formatSol(quote.fee)} SOL (1%)`}
+              : `Min. receive ${quote.kind === "buy" ? `${formatTokens(quote.minOut)} tokens` : `${formatSol(quote.minOut)} SOL`} · Fee ${formatSol(quote.fee)} SOL (1%)`}
           </div>
           <button className={`btn btn-block ${side === "sell" ? "btn-danger" : "btn-primary"}`} disabled={!connected || !quote || status === "awaiting" || status === "confirming"} onClick={executeSwap}>
             {status === "awaiting" ? "Waiting for wallet approval…" : status === "confirming" ? "Confirming…" : side === "buy" ? "Swap Buy" : "Swap Sell"}

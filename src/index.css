@@ -277,6 +277,8 @@ p { margin: 0 0 12px; }
   border-radius: 0 0 14px 14px;
 }
 .trade-footer-summary { font-size: 13px; color: var(--muted); margin-bottom: 8px; overflow-wrap: anywhere; }
+/* Footer confirm stays readable with the keyboard open: bigger, roomier text. */
+.trade-footer .btn { font-size: 17px; line-height: 1.5; padding: 14px 20px; }
 .table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .table th, .table td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .table th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
