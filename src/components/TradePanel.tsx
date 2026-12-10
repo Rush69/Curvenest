@@ -306,7 +306,7 @@ export function TradePanel({
   async function checkStatus() {
     if (!sig) return;
     const st = await checkSignatureStatus(sig);
-    if (st === "finalized" || st === "confirmed") {
+    if (st === "finalized") {
       setStatus("success");
       setError(null);
       if (unknownTxRef.current?.signature === sig) {
@@ -314,6 +314,11 @@ export function TradePanel({
         unknownTxRef.current = null;
       }
       onTraded();
+    } else if (st === "confirmed") {
+      // Confirmed but not finalized: still interim. Do not record success —
+      // the transaction can still be dropped before finalization. Status
+      // stays "unknown" so Check status remains available.
+      setError("Status: confirmed on-chain, waiting for finalization — success is only recorded after finalized. Check again shortly.");
     } else if (st === "failed") {
       setStatus("failed");
       setError("Transaction failed on-chain.");
@@ -692,7 +697,7 @@ function SwapPanel({ mint, pool, tokenBalance, tokenBalanceError, solBalanceLamp
   async function checkSwapStatus() {
     if (!sig) return;
     const st = await checkSignatureStatus(sig);
-    if (st === "finalized" || st === "confirmed") {
+    if (st === "finalized") {
       setStatus("success");
       setError(null);
       if (unknownTxRef.current?.signature === sig) {
@@ -700,6 +705,9 @@ function SwapPanel({ mint, pool, tokenBalance, tokenBalanceError, solBalanceLamp
         unknownTxRef.current = null;
       }
       onTraded();
+    } else if (st === "confirmed") {
+      // Confirmed but not finalized: still interim — see checkStatus above.
+      setError("Status: confirmed on-chain, waiting for finalization — success is only recorded after finalized. Check again shortly.");
     } else if (st === "failed") {
       setStatus("failed");
       setError("Transaction failed on-chain.");

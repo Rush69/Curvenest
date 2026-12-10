@@ -123,13 +123,23 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
   async function checkStatus() {
     if (!sig) return;
     const st = await checkSignatureStatus(sig);
-    if (st === "finalized" || st === "confirmed") {
+    if (st === "finalized") {
       setStatus("success");
       setError(null);
       if (mintAddr && publicKey) {
         saveLocalToken({ mint: mintAddr, name: name.trim(), symbol: symbol.trim(), description: description.trim(), creator: publicKey.toBase58(), createdAt: Date.now(), signature: sig });
+        saveLocalTx({
+          signature: sig, mint: mintAddr, side: "create",
+          input: "Create token", output: `${name.trim()} ($${symbol.trim()})`,
+          status: "success", timestamp: Date.now(), wallet: publicKey.toBase58(),
+        });
         clearDraft();
       }
+    } else if (st === "confirmed") {
+      // Confirmed but not finalized: still interim. Do not record success or
+      // save the token/tx yet — the transaction can still be dropped before
+      // finalization. Status stays "unknown" so Check status remains available.
+      setError("Status: confirmed on-chain, waiting for finalization — check again shortly.");
     } else if (st === "failed") {
       setStatus("failed");
       setError("Transaction failed on-chain.");

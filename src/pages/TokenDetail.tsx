@@ -59,6 +59,13 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
       setTokenBalanceError(tb === null);
       try { setSolBalance(BigInt(await connection.getBalance(publicKey))); setSolError(false); }
       catch { setSolError(true); }
+    } else {
+      // Disconnected: clear the previous wallet's balances instead of
+      // leaving them on screen.
+      setTokenBalance(null);
+      setTokenBalanceError(false);
+      setSolBalance(null);
+      setSolError(false);
     }
     setOnChainTxs(await fetchOnChainHistory(mint));
     setLocalTxs(getLocalTxs(mintStr));
