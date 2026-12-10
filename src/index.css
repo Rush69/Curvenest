@@ -232,6 +232,8 @@ p { margin: 0 0 12px; }
   font-size: 26px; font-weight: 700; align-self: center; justify-self: center;
 }
 .hamburger { display: none; background: none; border: none; color: var(--text); font-size: 24px; min-width: 44px; min-height: 44px; }
+.mobile-trade-bar { display: none; }
+.trade-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .table th, .table td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .table th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
@@ -258,6 +260,22 @@ p { margin: 0 0 12px; }
   .bottom-nav { display: grid; }
   .hero h1 { font-size: 26px; }
   .topnav .connect-label-full { display: none; }
+  /* Mobile trade entry (Today-reviewed): compact Buy strip above the bottom nav + bottom sheet. */
+  .mobile-trade-bar {
+    display: flex; align-items: center; position: fixed; left: 0; right: 0; z-index: 55;
+    bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom));
+    height: 48px; padding: 0 16px;
+    background: var(--bg); border-top: 1px solid var(--border);
+  }
+  .mobile-trade-bar .btn { flex: 1; min-height: 40px; }
+  body.has-trade-bar .content { padding-bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom) + 48px + 32px); }
+  .sheet-overlay { position: fixed; inset: 0; background: rgba(16, 24, 39, 0.7); z-index: 90; }
+  .trade-sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 91;
+    max-height: 92dvh; overflow-y: auto;
+    background: var(--bg); border-top: 1px solid var(--border);
+    border-radius: 16px 16px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  }
   body.create-form .bottom-nav { display: none; }
   body.create-form .content { padding-bottom: 24px; }
 }

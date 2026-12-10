@@ -9,6 +9,7 @@ import {
 import { getLocalToken, getLocalTxs, getWatchlist, toggleWatchlist, type LocalTx } from "../lib/store";
 import { CurveChart } from "../components/CurveChart";
 import { TradePanel } from "../components/TradePanel";
+import { MobileTradeBar } from "../components/MobileTradeBar";
 import { TokenAvatar } from "../components/Logo";
 import type { Route } from "../App";
 
@@ -209,6 +210,13 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
               )}
             </div>
           )}
+
+          <MobileTradeBar
+            mint={mint} curve={curve} pool={pool}
+            tokenBalance={tokenBalance} solBalanceLamports={solBalance}
+            onTraded={refresh} onPreview={setPreview}
+            name={name} symbol={symbol} spot={spot} progress={progress}
+          />
         </>
       )}
     </div>
