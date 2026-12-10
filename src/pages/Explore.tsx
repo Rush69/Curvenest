@@ -167,7 +167,10 @@ export function ExplorePage({ navigate }: { navigate: (r: Route) => void }) {
     if (scanStatus === "failed") return "Scan failed — showing tokens saved in this browser.";
     if (!snapshot) return "";
     const time = new Date(snapshot.scannedAt).toLocaleTimeString();
-    if (fromCache) return `Saved scan · ${snapshot.curves.length} token${snapshot.curves.length === 1 ? "" : "s"} · updated ${time} · may be outdated`;
+    // A cached snapshot younger than 5 min is fresh, not stale: label it like
+    // a fresh scan. Only an older cache gets "may be outdated".
+    const stale = Date.now() - snapshot.scannedAt > CACHE_STALE_MS;
+    if (fromCache && stale) return `Saved scan · ${snapshot.curves.length} token${snapshot.curves.length === 1 ? "" : "s"} · updated ${time} · may be outdated`;
     return `On-chain scan · ${snapshot.curves.length} token${snapshot.curves.length === 1 ? "" : "s"} · updated ${time} · complete`;
   })();
 
