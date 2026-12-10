@@ -188,6 +188,14 @@ p { margin: 0 0 12px; }
 .notice { font-size: 13px; color: var(--muted); }
 .notice.warn { color: var(--warning); }
 .notice.err { color: var(--error); }
+
+/* Trade error box: summary first, raw log behind Show details + Copy.
+   Long unbroken program IDs wrap anywhere and the details scroll, so the
+   message can never run off the screen (the old plain <p> did). */
+.error-box { border: 1px solid var(--error); border-radius: var(--radius-card); background: rgba(240, 107, 117, 0.08); padding: 12px 14px; margin: 12px 0; }
+.error-summary { font-weight: 600; font-size: 14px; line-height: 1.4; margin-bottom: 8px; }
+.error-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.error-details { margin: 10px 0 0; max-height: 180px; overflow: auto; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
 .spinner {
   width: 18px; height: 18px; border: 2px solid var(--border); border-top-color: var(--lime);
   border-radius: 50%; animation: spin 0.8s linear infinite; display: inline-block; vertical-align: middle;

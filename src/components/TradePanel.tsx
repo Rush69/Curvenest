@@ -34,6 +34,67 @@ interface CurveQuote {
   overSupply: boolean;
 }
 
+/** One-line, human-readable summary for a raw trade error. The raw message is
+ *  a simulation log dump; users need the cause first, details on demand. */
+function summarizeTradeError(msg: string): string {
+  if (/status unknown|signature saved/i.test(msg))
+    return "Status unknown — the transaction may have gone through. Check its status before trying again; do not resend.";
+  if (/failed on-chain/i.test(msg))
+    return "Transaction failed on-chain. No tokens or SOL were transferred (only the network fee was spent).";
+  if (/user rejected|rejected by user|declined/i.test(msg))
+    return "You declined the transaction in your wallet. Nothing was sent.";
+  if (/0x1772|SlippageExceeded/i.test(msg))
+    return "Price moved — the payout fell below your slippage limit. Try again or raise the slippage tolerance.";
+  if (/0x1774|InsufficientSupply/i.test(msg)) return "Amount exceeds the circulating supply.";
+  if (/0x1775|InsufficientVaultSol/i.test(msg))
+    return "The vault doesn't hold enough SOL for this sell right now.";
+  if (/0x1771|AmountZero/i.test(msg)) return "Amount must be greater than zero.";
+  if (/0x1778|CurveGraduated/i.test(msg))
+    return "This token has graduated — use the pool swap panel.";
+  if (/0x1773|SupplyCapExceeded/i.test(msg)) return "This buy would exceed the token's max supply.";
+  if (/0x1777|GraduationThresholdExceeded/i.test(msg))
+    return "This buy would pass the graduation threshold. Reduce the amount — no partial fills.";
+  if (/insufficient funds/i.test(msg))
+    return "Insufficient balance for this amount. Check your balance and try a smaller amount.";
+  if (/Blockhash not found|blockhash expired/i.test(msg))
+    return "The transaction expired before approval. Try again.";
+  if (/Simulation failed/i.test(msg))
+    return "Simulation failed — nothing was sent. Your tokens and SOL are safe. Details below.";
+  const code = msg.match(/custom program error: 0x([0-9a-fA-F]+)/i);
+  if (code) return `The program rejected the transaction (code 0x${code[1]}). Details below — nothing was sent.`;
+  return "Transaction failed. Details below.";
+}
+
+/** Readable error box: summary first, raw log behind "Show details" + Copy.
+ *  The raw message contains long unbroken program IDs, so the details block
+ *  wraps anywhere and scrolls instead of running off the screen. */
+function TradeErrorBox({ message }: { message: string }) {
+  const [showDetails, setShowDetails] = useState(false);
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="error-box" role="alert">
+      <div className="error-summary">{summarizeTradeError(message)}</div>
+      <div className="error-actions">
+        <button className="btn btn-ghost btn-sm" onClick={() => setShowDetails((s) => !s)}>
+          {showDetails ? "Hide details" : "Show details"}
+        </button>
+        <button
+          className="btn btn-ghost btn-sm"
+          onClick={() => {
+            navigator.clipboard
+              .writeText(message)
+              .then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })
+              .catch(() => undefined);
+          }}
+        >
+          {copied ? "✓ Copied" : "Copy error"}
+        </button>
+      </div>
+      {showDetails && <pre className="error-details">{message}</pre>}
+    </div>
+  );
+}
+
 export function TradePanel({
   mint, curve, pool, tokenBalance, solBalanceLamports, onTraded, onPreview,
   stickyFooter,
@@ -312,7 +373,7 @@ export function TradePanel({
       </div>
 
       {validation && <p className="notice err">{validation}</p>}
-      {error && <p className="notice err">{error}</p>}
+      {error && <TradeErrorBox message={error} />}
 
       {!stickyFooter && confirmButton}
       <p className="notice" style={{ marginTop: 10 }}>Devnet token — has no real market value. Devnet only — no real funds move here.</p>
@@ -474,7 +535,7 @@ function SwapPanel({ mint, pool, tokenBalance, solBalanceLamports, onTraded, sti
           ))}
         </div>
       </div>
-      {error && <p className="notice err">{error}</p>}
+      {error && <TradeErrorBox message={error} />}
       {!stickyFooter && (
         <button className={`btn btn-block ${side === "sell" ? "btn-danger" : "btn-primary"}`} disabled={!connected || !quote || status === "awaiting" || status === "confirming"} onClick={executeSwap}>
           {status === "awaiting" ? "Waiting for wallet approval…" : status === "confirming" ? "Confirming…" : side === "buy" ? "Swap Buy" : "Swap Sell"}
