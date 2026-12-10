@@ -51,7 +51,7 @@ export function TopNav({ route, navigate }: { route: Route; navigate: (r: Route)
             ))}
             <h4 style={{ fontSize: 11, letterSpacing: "0.08em", color: "var(--muted)", marginTop: 20 }}>LEARN &amp; SUPPORT</h4>
             <div className="side-item" onClick={() => { setDrawer(false); navigate({ page: "how" }); }}>How it works</div>
-            <div className="side-item" onClick={() => { setDrawer(false); navigate({ page: "how" }); }}>Help &amp; Support</div>
+            <div className="side-item" onClick={() => { setDrawer(false); navigate({ page: "help" }); }}>Help &amp; Support</div>
             <p className="tiny muted" style={{ marginTop: 24 }}>CurveNest · Devnet Version</p>
           </div>
         </>
@@ -98,6 +98,7 @@ export function Sidebar({ route, navigate, tokenCtx }: { route: Route; navigate:
       <div className="side-item" onClick={() => navigate({ page: "portfolio" })}><span aria-hidden>💼</span> <span className="side-label">Portfolio</span></div>
       <h4>Help</h4>
       <div className="side-item" onClick={() => navigate({ page: "how" })}><span aria-hidden>?</span> <span className="side-label">How CurveNest Works</span></div>
+      <div className="side-item" onClick={() => navigate({ page: "help" })}><span aria-hidden>?</span> <span className="side-label">Help &amp; Support</span></div>
       <div className="side-info">Devnet only. Tokens and SOL here are test assets with no real value.</div>
     </aside>
   );

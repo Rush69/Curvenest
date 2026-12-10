@@ -10,12 +10,14 @@ import { CreatePage } from "./pages/Create";
 import { ActivityPage, WatchlistPage } from "./pages/Activity";
 import { PortfolioPage } from "./pages/Portfolio";
 import { HowItWorks } from "./components/HowItWorks";
+import { HelpSupport } from "./components/HelpSupport";
 
 export type Route =
   | { page: "explore" }
   | { page: "token"; mint: string }
   | { page: "create" }
   | { page: "how" }
+  | { page: "help" }
   | { page: "watchlist" }
   | { page: "activity" }
   | { page: "portfolio" };
@@ -67,6 +69,7 @@ export default function App() {
                 {route.page === "token" && <TokenDetailPage mintStr={route.mint} navigate={navigate} />}
                 {route.page === "create" && <CreatePage navigate={navigate} />}
                 {route.page === "how" && <HowItWorks />}
+                {route.page === "help" && <HelpSupport />}
                 {route.page === "watchlist" && <WatchlistPage navigate={navigate} />}
                 {route.page === "activity" && <ActivityPage navigate={navigate} />}
                 {route.page === "portfolio" && <PortfolioPage navigate={navigate} />}
