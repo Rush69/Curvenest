@@ -119,6 +119,24 @@ p { margin: 0 0 12px; }
 .badge-eligible { background: rgba(245, 185, 66, 0.14); color: var(--warning); }
 .badge-graduated { background: rgba(54, 214, 160, 0.14); color: var(--success); }
 .badge-muted { background: var(--surface-2); color: var(--muted); }
+.badge-side-buy { background: rgba(163, 230, 53, 0.14); color: var(--lime); }
+.badge-side-sell { background: rgba(240, 107, 117, 0.14); color: var(--error); }
+.badge-side-swap { background: rgba(54, 214, 195, 0.14); color: var(--aqua); }
+.badge-side-create { background: rgba(139, 124, 255, 0.14); color: var(--violet); }
+.badge-side-migrate { background: rgba(245, 185, 66, 0.14); color: var(--warning); }
+.badge-side-fees { background: rgba(99, 169, 255, 0.14); color: var(--info); }
+.badge-status-success { background: rgba(54, 214, 160, 0.14); color: var(--success); }
+.badge-status-failed { background: rgba(240, 107, 117, 0.14); color: var(--error); }
+.badge-status-pending { background: rgba(245, 185, 66, 0.14); color: var(--warning); }
+.badge-status-unknown { background: var(--surface-2); color: var(--muted); }
+/* Mobile transaction cards / rows (Today-reviewed): stacked cards replace the
+   wide tables below 768px; desktop keeps the tables. No horizontal scroll. */
+.tx-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 12px 14px; margin-bottom: 10px; }
+.tx-card-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.tx-time { color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+.tx-io { font-weight: 600; margin-bottom: 6px; }
+.tx-row { border-bottom: 1px solid var(--border); padding: 10px 0; }
+.tx-row-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 2px; }
 .banner {
   background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--lime);
   border-radius: 10px; padding: 14px 16px; margin-bottom: 20px;

@@ -1,10 +1,13 @@
 import { getLocalTokens, getLocalTxs, getWatchlist } from "../lib/store";
 import { explorerTxUrl } from "../lib/solana";
 import { TokenCard } from "../components/TokenCard";
+import { TxHistoryCard } from "../components/TxCards";
+import { useIsMobile } from "../lib/useIsMobile";
 import type { Route } from "../App";
 
 export function ActivityPage({ navigate }: { navigate: (r: Route) => void }) {
   const txs = getLocalTxs();
+  const compact = useIsMobile();
   return (
     <div>
       <div className="hero"><h1>My Transactions</h1><p>Transactions made through this app, from this browser's local record. On-chain status is only shown after finalization.</p></div>
@@ -13,6 +16,12 @@ export function ActivityPage({ navigate }: { navigate: (r: Route) => void }) {
           <h3>Coming soon — no activity yet</h3>
           <p>No local transactions recorded. Buy, sell, swap or create a token and it will appear here.</p>
           <button className="btn btn-primary" onClick={() => navigate({ page: "explore" })}>Explore tokens</button>
+        </div>
+      ) : compact ? (
+        <div>
+          {txs.map((t) => (
+            <TxHistoryCard key={t.signature} tx={t} showToken onOpenToken={() => navigate({ page: "token", mint: t.mint })} />
+          ))}
         </div>
       ) : (
         <div className="card">

@@ -10,6 +10,8 @@ import { getLocalToken, getLocalTxs, getWatchlist, toggleWatchlist, type LocalTx
 import { CurveChart } from "../components/CurveChart";
 import { TradePanel } from "../components/TradePanel";
 import { MobileTradeBar } from "../components/MobileTradeBar";
+import { OnChainSigRow, TxHistoryCard } from "../components/TxCards";
+import { useIsMobile } from "../lib/useIsMobile";
 import { TokenAvatar } from "../components/Logo";
 import type { Route } from "../App";
 
@@ -28,6 +30,7 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
   const [solBalance, setSolBalance] = useState<bigint | null>(null);
   const [solError, setSolError] = useState(false);
   const [preview, setPreview] = useState<{ side: "buy" | "sell"; amountBase: bigint } | null>(null);
+  const compact = useIsMobile();
   const [onChainTxs, setOnChainTxs] = useState<{ signature: string; slot: number; err: boolean; blockTime: number | null }[]>([]);
   const [localTxs, setLocalTxs] = useState<LocalTx[]>(() => getLocalTxs(mintStr));
   const [watchlisted, setWatchlisted] = useState(() => getWatchlist().includes(mintStr));
@@ -163,7 +166,13 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
               <h3>Transactions</h3>
               {solError && <p className="notice warn">Balance unavailable — RPC error, not a zero balance.</p>}
               {localTxs.length === 0 && onChainTxs.length === 0 && <p className="muted">No transactions yet — no transactions recorded for this token yet.</p>}
-              {localTxs.length > 0 && (
+              {localTxs.length > 0 && (compact ? (
+                <div>
+                  {localTxs.map((t) => (
+                    <TxHistoryCard key={t.signature} tx={t} showToken={false} />
+                  ))}
+                </div>
+              ) : (
                 <table className="table">
                   <thead><tr><th>Time</th><th>Side</th><th>Input</th><th>Output</th><th>Status</th><th>Signature</th></tr></thead>
                   <tbody>
@@ -179,11 +188,18 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
                     ))}
                   </tbody>
                 </table>
-              )}
+              ))}
               {onChainTxs.length > 0 && (
                 <>
                   <h3 style={{ marginTop: 20 }}>On-chain signatures (mint address)</h3>
                   <p className="small muted">From RPC getSignaturesForAddress — side/amount are not available from this call, so they are not shown.</p>
+                  {compact ? (
+                    <div>
+                      {onChainTxs.map((t) => (
+                        <OnChainSigRow key={t.signature} blockTime={t.blockTime} signature={t.signature} failed={t.err} />
+                      ))}
+                    </div>
+                  ) : (
                   <table className="table">
                     <thead><tr><th>Time</th><th>Signature</th><th>Status</th></tr></thead>
                     <tbody>
@@ -196,6 +212,7 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
                       ))}
                     </tbody>
                   </table>
+                  )}
                 </>
               )}
             </div>
