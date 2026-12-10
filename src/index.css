@@ -23,7 +23,7 @@
   --sidebar-w: 240px;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; }
+html, body { margin: 0; padding: 0; overflow-x: hidden; overflow-x: clip; }
 body {
   background: var(--bg);
   color: var(--text);
@@ -201,7 +201,7 @@ p { margin: 0 0 12px; }
 .wallet-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--lime); }
 .dropdown { position: relative; }
 .dropdown-menu {
-  position: absolute; right: 0; top: calc(100% + 8px); min-width: 280px; z-index: 60;
+  position: absolute; right: 0; top: calc(100% + 8px); min-width: 280px; max-width: calc(100vw - 24px); z-index: 60;
   background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 8px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
 }
@@ -281,7 +281,13 @@ p { margin: 0 0 12px; }
 @media (max-width: 767px) {
   .topnav { height: var(--nav-h-mobile); padding: 0 12px; gap: 8px; }
   .topnav nav, .topnav .logo-tag { display: none; }
-  .topnav .logo-text { font-size: 18px; }
+  .topnav .logo-text { display: none; }
+  /* Connected wallet chip must fit the 360px header: address only on mobile.
+     Balance + DEVNET badge live in the dropdown, one tap away. The standalone
+     DEVNET pill stays visible, so the devnet indicator is never lost. */
+  .wallet-chip .wallet-balance, .wallet-chip .badge { display: none; }
+  .wallet-chip { min-width: 0; }
+  .wallet-chip .wallet-addr { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .devnet-pill-full { display: none; }
   .devnet-pill-short { display: inline; }
   .hamburger { display: block; }

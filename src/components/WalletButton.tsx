@@ -64,9 +64,11 @@ export function WalletButton() {
   return (
     <div className="dropdown">
       <button className="wallet-chip" onClick={() => setOpen((o) => !o)} aria-haspopup="true" aria-expanded={open}>
-        <span className="dot" /> {shortAddr(addr)}
-        <span className="muted">·</span>
-        {balanceError ? <span>Balance unavailable</span> : balance === null ? <span className="spinner" /> : <span>{balance.toFixed(4)} SOL</span>}
+        <span className="dot" /> <span className="wallet-addr">{shortAddr(addr)}</span>
+        <span className="wallet-balance">
+          <span className="muted">·</span>{" "}
+          {balanceError ? <span>Balance unavailable</span> : balance === null ? <span className="spinner" /> : <span>{balance.toFixed(4)} SOL</span>}
+        </span>
         <span className="badge badge-devnet">DEVNET</span>
       </button>
       {open && (
