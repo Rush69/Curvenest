@@ -1,4 +1,5 @@
 import { GRADUATION_THRESHOLD_BASE, formatSol, formatTokens, spotPriceLamports } from "../lib/curve";
+import { useIsMobile } from "../lib/useIsMobile";
 
 /**
  * Bonding-curve chart (SVG, no fake history): line P(S) = a + bS from 0 to the
@@ -39,6 +40,56 @@ export function CurveChart({
   }
 
   const gridYs = [0.25, 0.5, 0.75].map((f) => PT + (H - PT - PB) * (1 - f));
+
+  // Simplified mobile chart (Today-reviewed): no horizontal scrolling, no
+  // shrunken desktop SVG. At ~288px wide the chart is 160px tall and shows
+  // only the rising line, the "You are here" dot and the graduation marker —
+  // all labels are 12 units ≈ 12px on screen. Exact price / tokens sold stay
+  // in the readable HTML caption below, not in tiny SVG labels.
+  const compact = useIsMobile();
+  if (compact) {
+    const CW = 288;
+    const CH = 160;
+    const CPL = 10;
+    const CPR = 10;
+    const CPT = 26;
+    const CPB = 18;
+    const cx = (s: number) => CPL + ((CW - CPL - CPR) * s) / maxS;
+    const cy = (p: number) => CPT + ((CH - CPT - CPB) * (1 - (p - 1000) / (maxP - 1000)));
+    const dotX = cx(sWhole);
+    const dotY = cy(pNow);
+    const labelLeft = dotX > CW * 0.7;
+    const labelBelow = dotY < CH * 0.6;
+    return (
+      <div className="chart-wrap">
+        <svg viewBox={`0 0 ${CW} ${CH}`} role="img" aria-label="Bonding curve chart: price rises linearly with supply sold">
+          <rect x="0" y="0" width={CW} height={CH} fill="#182438" rx="8" />
+          {/* graduation marker at 80% (Soft Violet, dashed) */}
+          <line x1={cx(maxS)} x2={cx(maxS)} y1={CPT} y2={CH - CPB} stroke="#8B7CFF" strokeWidth="2" strokeDasharray="6 4" />
+          <text x={CW - CPR - 4} y={CPT - 8} fill="#8B7CFF" fontSize="12" textAnchor="end">80% sold · graduates</text>
+          {/* curve line */}
+          <line x1={cx(0)} y1={cy(1000)} x2={cx(maxS)} y2={cy(maxP)} stroke="#A3E635" strokeWidth="2.5" />
+          {/* current position */}
+          <circle cx={dotX} cy={dotY} r="6" fill="#A3E635" stroke="#101827" strokeWidth="2" />
+          <text
+            x={labelLeft ? dotX - 10 : dotX + 10}
+            y={labelBelow ? dotY + 16 : dotY - 10}
+            fill="#F1F5F9" fontSize="12" fontWeight="600"
+            textAnchor={labelLeft ? "end" : "start"}
+          >
+            You are here
+          </text>
+        </svg>
+        <div className="small muted" style={{ marginTop: 8 }}>
+          Current position: {formatTokens(supply)} sold · price {formatSol(pNow)} SOL/token (On-chain).
+          {preview && preview.amountBase > 0n && (
+            <> Preview ({preview.side}): <strong style={{ color: "var(--text)" }}>Estimated</strong> — not the execution price.</>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="chart-wrap">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Bonding curve chart: price rises linearly with supply sold">
