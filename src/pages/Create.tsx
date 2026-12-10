@@ -3,7 +3,7 @@ import { useAnchorWallet, useConnection, useWallet } from "@solana/wallet-adapte
 import { Keypair } from "@solana/web3.js";
 import { avatarColorFor } from "../lib/store";
 import { clearDraft, getDraft, saveDraft, saveLocalToken, saveLocalTx } from "../lib/store";
-import { checkSignatureStatus, createTokenTx, explorerTxUrl, makeProvider } from "../lib/solana";
+import { PROGRAM_ID, checkSignatureStatus, createTokenTx, explorerAddressUrl, explorerTxUrl, makeProvider } from "../lib/solana";
 import { TokenAvatar } from "../components/Logo";
 import type { Route } from "../App";
 
@@ -50,6 +50,7 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
   const [sig, setSig] = useState<string | null>(null);
   const [mintAddr, setMintAddr] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copiedProg, setCopiedProg] = useState(false);
   const [solBalance, setSolBalance] = useState<number | null>(null);
 
   const nameErr = validateName(name);
@@ -123,6 +124,12 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
     }
   }
 
+  const copyProgramId = () => {
+    navigator.clipboard.writeText(PROGRAM_ID.toBase58()).catch(() => undefined);
+    setCopiedProg(true);
+    setTimeout(() => setCopiedProg(false), 1200);
+  };
+
   const avatarPreviewColor = avatarColorFor(symbol || name || "CN");
 
   return (
@@ -130,6 +137,15 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
       <div className="hero">
         <h1>Create a token</h1>
         <p>Launch on Solana Devnet. Fixed supply 1,000,000 · 6 decimals · linear bonding curve · graduation at 800,000 sold.</p>
+      </div>
+      <div className="banner" aria-label="About this project">
+        <strong>About this project</strong>
+        <p style={{ margin: "6px 0 8px" }}>CurveNest is a learning project on Solana Devnet. It uses test SOL only. Tokens created here have no real-world value.</p>
+        <div>
+          <a href="https://github.com/Rush69/Curvenest" target="_blank" rel="noopener noreferrer">View public source code</a>
+          {" · "}
+          <a href={explorerAddressUrl(PROGRAM_ID.toBase58())} target="_blank" rel="noopener noreferrer">View program on Solana Explorer (Devnet)</a>
+        </div>
       </div>
       <div className="steps" aria-label="Creation steps">
         <div className={`step ${step === 1 ? "active" : step > 1 ? "done" : ""}`}>1 · Token Details</div>
@@ -203,6 +219,7 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
               <div className="kv"><span className="k">Curve</span><span className="v">Linear: p(s) = 1000 + 1·s lamports</span></div>
               <div className="kv"><span className="k">Graduation</span><span className="v">100% of curve = 800,000 sold → migrate to liquidity pool</span></div>
               <div className="kv"><span className="k">Network</span><span className="v">Solana Devnet</span></div>
+              <div className="kv"><span className="k">Program ID</span><span className="v"><span className="mono">{PROGRAM_ID.toBase58()}</span><br /><button className="copy-btn" onClick={copyProgramId}>{copiedProg ? "✓ Copied" : "Copy"}</button>{" · "}<a href={explorerAddressUrl(PROGRAM_ID.toBase58())} target="_blank" rel="noopener noreferrer">Explorer ↗</a></span></div>
               <div className="kv"><span className="k">Estimated network fee</span><span className="v">~0.002–0.01 SOL (rent for mint + PDAs; exact fee shown by your wallet)</span></div>
               <div className="kv"><span className="k">Your test SOL</span><span className="v">{solBalance === null ? "—" : `${solBalance.toFixed(4)} SOL`}</span></div>
               <div className="banner warn" style={{ marginTop: 14 }}>
@@ -246,12 +263,15 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
               )}
 
               {status !== "success" && (
-                <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
-                  <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setStep(2)}>← Back</button>
-                  <button className="btn btn-primary" style={{ flex: 2 }} disabled={!connected || !step1Valid || status === "awaiting" || status === "confirming"} onClick={doCreate}>
-                    {status === "awaiting" ? "Waiting for wallet…" : status === "confirming" ? "Confirming…" : "Create Token"}
-                  </button>
-                </div>
+                <>
+                  <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
+                    <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setStep(2)}>← Back</button>
+                    <button className="btn btn-primary" style={{ flex: 2 }} disabled={!connected || !step1Valid || status === "awaiting" || status === "confirming"} onClick={doCreate}>
+                      {status === "awaiting" ? "Waiting for wallet…" : status === "confirming" ? "Confirming…" : "Create Token"}
+                    </button>
+                  </div>
+                  <p className="small muted" style={{ marginTop: 10 }}>You&rsquo;ll review the transaction in your wallet before approving it.</p>
+                </>
               )}
             </div>
           )}
