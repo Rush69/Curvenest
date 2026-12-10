@@ -288,6 +288,4 @@ p { margin: 0 0 12px; }
     background: var(--bg); border-top: 1px solid var(--border);
     border-radius: 16px 16px 0 0; padding: 16px 16px env(safe-area-inset-bottom);
   }
-  body.create-form .bottom-nav { display: none; }
-  body.create-form .content { padding-bottom: 24px; }
 }

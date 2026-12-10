@@ -45,14 +45,10 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
   const descErr = validateDescription(description);
   const step1Valid = !nameErr && !symbolErr && !descErr;
 
-  // Autosave draft + hide bottom nav while filling the form (mobile).
+  // Autosave draft.
   useEffect(() => {
     saveDraft({ name, symbol, description, step, updatedAt: Date.now() });
   }, [name, symbol, description, step]);
-  useEffect(() => {
-    document.body.classList.add("create-form");
-    return () => document.body.classList.remove("create-form");
-  }, []);
   useEffect(() => {
     if (connected && publicKey) {
       connection.getBalance(publicKey).then((b) => setSolBalance(b / 1_000_000_000)).catch(() => setSolBalance(null));
