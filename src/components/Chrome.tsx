@@ -22,7 +22,7 @@ export function TopNav({ route, navigate }: { route: Route; navigate: (r: Route)
         </nav>
         <div className="spacer" />
         <span className="devnet-pill"><span className="dot" /><span className="devnet-pill-full">DEVNET · TEST SOL</span><span className="devnet-pill-short">DEVNET</span></span>
-        <WalletButton />
+        <WalletButton navigate={navigate} />
         <button className="hamburger" aria-label="Open menu" onClick={() => setDrawer(true)}>☰</button>
       </header>
       {drawer && (
@@ -42,6 +42,7 @@ export function TopNav({ route, navigate }: { route: Route; navigate: (r: Route)
                 ["Watchlist", { page: "watchlist" } as Route],
                 ["Create Token", { page: "create" } as Route],
                 ["Activity", { page: "activity" } as Route],
+                ["Portfolio", { page: "portfolio" } as Route],
               ] as const
             ).map(([label, r]) => (
               <div key={label} className="side-item" onClick={() => { setDrawer(false); navigate(r); }}>
@@ -94,6 +95,7 @@ export function Sidebar({ route, navigate, tokenCtx }: { route: Route; navigate:
       <div className="side-item active" onClick={() => navigate({ page: "explore" })}><span aria-hidden>🧭</span> <span className="side-label">Explore</span></div>
       <div className="side-item" onClick={() => navigate({ page: "watchlist" })}><span aria-hidden>🔖</span> <span className="side-label">Watchlist ({getWatchlist().length})</span></div>
       <div className="side-item" onClick={() => navigate({ page: "activity" })}><span aria-hidden>◷</span> <span className="side-label">My Transactions</span></div>
+      <div className="side-item" onClick={() => navigate({ page: "portfolio" })}><span aria-hidden>💼</span> <span className="side-label">Portfolio</span></div>
       <h4>Help</h4>
       <div className="side-item" onClick={() => navigate({ page: "how" })}><span aria-hidden>?</span> <span className="side-label">How CurveNest Works</span></div>
       <div className="side-info">Devnet only. Tokens and SOL here are test assets with no real value.</div>

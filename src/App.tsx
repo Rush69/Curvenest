@@ -8,6 +8,7 @@ import { ExplorePage } from "./pages/Explore";
 import { TokenDetailPage } from "./pages/TokenDetail";
 import { CreatePage } from "./pages/Create";
 import { ActivityPage, WatchlistPage } from "./pages/Activity";
+import { PortfolioPage } from "./pages/Portfolio";
 import { HowItWorks } from "./components/HowItWorks";
 
 export type Route =
@@ -16,7 +17,8 @@ export type Route =
   | { page: "create" }
   | { page: "how" }
   | { page: "watchlist" }
-  | { page: "activity" };
+  | { page: "activity" }
+  | { page: "portfolio" };
 
 export default function App() {
   const [route, setRoute] = useState<Route>({ page: "explore" });
@@ -42,6 +44,7 @@ export default function App() {
                 {route.page === "how" && <HowItWorks />}
                 {route.page === "watchlist" && <WatchlistPage navigate={navigate} />}
                 {route.page === "activity" && <ActivityPage navigate={navigate} />}
+                {route.page === "portfolio" && <PortfolioPage navigate={navigate} />}
                 <p className="footer-note">
                   CurveNest · Solana Devnet only · Test SOL, test tokens — no real value. Program: DFWCc4baTZkjvP2zJnccEwkLEotLL7mB4LpACsye2FqL
                 </p>

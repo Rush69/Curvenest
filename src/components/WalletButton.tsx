@@ -3,12 +3,13 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { explorerAddressUrl } from "../lib/solana";
+import type { Route } from "../App";
 
 function shortAddr(addr: string) {
   return `${addr.slice(0, 4)}...${addr.slice(-4)}`;
 }
 
-export function WalletButton() {
+export function WalletButton({ navigate }: { navigate: (r: Route) => void }) {
   const { publicKey, connected, connecting, disconnect } = useWallet();
   const { connection } = useConnection();
   const { setVisible } = useWalletModal();
@@ -91,6 +92,14 @@ export function WalletButton() {
           </button>
           <button onClick={() => window.open(explorerAddressUrl(addr), "_blank", "noopener")}>View on Explorer (Devnet)</button>
           <button onClick={refreshBalance}>Refresh balance</button>
+          <button
+            onClick={() => {
+              setOpen(false);
+              navigate({ page: "portfolio" });
+            }}
+          >
+            Portfolio
+          </button>
           <button
             className="danger"
             onClick={() => {
