@@ -4,7 +4,7 @@ import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { fetchCurve, fetchPool, type CurveStateData, type PoolStateData } from "../lib/solana";
-import { formatSol, formatTokens, sellPayout, spotPriceLamports, swapSellQuote } from "../lib/curve";
+import { formatSol, formatSolShort, formatTokens, sellPayout, spotPriceLamports, swapSellQuote } from "../lib/curve";
 import { getLocalToken } from "../lib/store";
 import { TokenAvatar } from "../components/Logo";
 import type { Route } from "../App";
@@ -22,6 +22,29 @@ interface Holding {
   known: boolean;
 }
 
+/** SOL value shown to 4 decimals for scanning; tap to copy the exact amount. */
+function CopyableSol({ lamports, className, copyKey, copiedKey, onCopy }: {
+  lamports: bigint;
+  className: string;
+  copyKey: string;
+  copiedKey: string | null;
+  onCopy: (key: string, exact: string) => void;
+}) {
+  const exact = `${formatSol(lamports)} SOL`;
+  return (
+    <span
+      className={className}
+      role="button"
+      tabIndex={0}
+      title={`${exact} — tap to copy exact value`}
+      onClick={() => onCopy(copyKey, exact)}
+      onKeyDown={(e) => { if (e.key === "Enter") onCopy(copyKey, exact); }}
+    >
+      {copiedKey === copyKey ? "✓ Copied" : `${formatSolShort(lamports)} SOL`}
+    </span>
+  );
+}
+
 export function PortfolioPage({ navigate }: { navigate: (r: Route) => void }) {
   const { connection } = useConnection();
   const { publicKey, connected } = useWallet();
@@ -30,6 +53,13 @@ export function PortfolioPage({ navigate }: { navigate: (r: Route) => void }) {
   const [solBalance, setSolBalance] = useState<bigint | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const copyExact = (key: string, exact: string) => {
+    navigator.clipboard.writeText(exact).catch(() => undefined);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey((k) => (k === key ? null : k)), 1200);
+  };
 
   const load = useCallback(async () => {
     if (!publicKey) return;
@@ -87,12 +117,13 @@ export function PortfolioPage({ navigate }: { navigate: (r: Route) => void }) {
 
   const totalSellValue = holdings?.reduce((s, h) => s + h.sellValue, 0n) ?? 0n;
   const total = (solBalance ?? 0n) + totalSellValue;
+  const sorted = [...(holdings ?? [])].sort((a, b) => (b.sellValue > a.sellValue ? 1 : b.sellValue < a.sellValue ? -1 : 0));
 
   return (
     <div>
       <div className="hero">
         <h1>Portfolio</h1>
-        <p>Tokens this wallet holds on CurveNest, valued at what you&rsquo;d receive selling them now (after the 1% fee). Balances come from the chain, so tokens bought on another device show up too.</p>
+        <p>Your CurveNest token balances and estimated sell value.</p>
       </div>
       {!connected || !publicKey ? (
         <div className="card empty">
@@ -103,10 +134,12 @@ export function PortfolioPage({ navigate }: { navigate: (r: Route) => void }) {
       ) : (
         <>
           <div className="card" style={{ marginBottom: 16 }}>
-            <div className="kv"><span className="k">Total value</span><span className="v">{loading && holdings === null ? "Loading…" : `${formatSol(total)} SOL`}</span></div>
-            <div className="kv"><span className="k">SOL (Devnet test SOL)</span><span className="v">{solBalance === null ? "Loading…" : `${formatSol(solBalance)} SOL`}</span></div>
-            <div className="kv"><span className="k">Tokens, if sold now</span><span className="v">{loading && holdings === null ? "Loading…" : `${formatSol(totalSellValue)} SOL`}</span></div>
+            <div className="kv"><span className="k">Total value</span>{loading && holdings === null ? <span className="v">Loading…</span> : <CopyableSol lamports={total} className="v num copyable" copyKey="total" copiedKey={copiedKey} onCopy={copyExact} />}</div>
+            <div className="kv"><span className="k">SOL (Devnet test SOL)</span>{solBalance === null ? <span className="v">Loading…</span> : <CopyableSol lamports={solBalance} className="v num copyable" copyKey="sol" copiedKey={copiedKey} onCopy={copyExact} />}</div>
+            <div className="kv"><span className="k">Tokens, if sold now</span>{loading && holdings === null ? <span className="v">Loading…</span> : <CopyableSol lamports={totalSellValue} className="v num copyable" copyKey="tokens" copiedKey={copiedKey} onCopy={copyExact} />}</div>
+            <p className="tiny muted" style={{ marginTop: 10 }}>Devnet estimates only. Tokens have no real-world value. Sell values are after the 1% fee.</p>
             <button className="btn btn-ghost btn-sm" style={{ marginTop: 10 }} onClick={load} disabled={loading}>{loading ? "Refreshing…" : "Refresh"}</button>
+            <div className="tiny muted" style={{ marginTop: 8 }}>Balances are read from the chain. Tap any SOL value to copy its exact amount.</div>
           </div>
           {error && (
             <div className="notice err" style={{ marginBottom: 12 }}>
@@ -124,13 +157,16 @@ export function PortfolioPage({ navigate }: { navigate: (r: Route) => void }) {
             </div>
           ) : (
             <div className="token-grid">
-              {holdings?.map((h) => {
-                const priceNow =
+              {sorted.map((h) => {
+                // Per-token price is far below 0.0001 SOL, so 4-decimal SOL would
+                // round it to zero — show exact lamports instead.
+                const priceLamports =
                   h.curve.graduated && h.pool
                     ? (h.pool.reserveSol * 1_000_000n) / h.pool.reserveToken
                     : h.curve.graduated
                       ? null
                       : spotPriceLamports(h.curve.supply);
+                const share = total > 0n ? Number((h.sellValue * 1000n) / total) / 10 : null;
                 return (
                   <article
                     key={h.mint}
@@ -148,12 +184,12 @@ export function PortfolioPage({ navigate }: { navigate: (r: Route) => void }) {
                           ${h.symbol} · {h.curve.graduated ? <span className="badge badge-graduated">GRADUATED</span> : <span className="badge badge-bonding">BONDING</span>}
                         </div>
                       </div>
+                      <span className="card-chevron" aria-hidden>›</span>
                     </div>
-                    <div className="kv"><span className="k">Balance</span><span className="v">{formatTokens(h.balance)} {h.symbol}</span></div>
-                    <div className="kv"><span className="k">Price now</span><span className="v">{priceNow === null ? "—" : `${formatSol(priceNow)} SOL / token`}</span></div>
-                    <div className="kv"><span className="k">{h.curve.graduated ? "Swap value" : "Sell value"}</span><span className="v">{formatSol(h.sellValue)} SOL</span></div>
+                    <div className="kv"><span className="k">Balance</span><span className="v num">{formatTokens(h.balance)} {h.symbol}</span></div>
+                    <div className="kv"><span className="k">Price now</span><span className="v num">{priceLamports === null ? "—" : `${Number(priceLamports).toLocaleString("en-US")} lamports / token`}</span></div>
+                    <div className="kv"><span className="k">{h.curve.graduated ? "Swap value" : "Sell value"}</span><span className="v"><CopyableSol lamports={h.sellValue} className="num copyable" copyKey={`sell-${h.mint}`} copiedKey={copiedKey} onCopy={copyExact} /><br /><span className="tiny muted">{share === null ? "—" : `${share.toFixed(1)}% of total`}</span></span></div>
                     {!h.known && <div className="tiny muted" style={{ marginTop: 8 }}>Not in this browser&rsquo;s records — tap to open.</div>}
-                    <div className="tiny muted" style={{ marginTop: 8 }}>Devnet token — has no real market value</div>
                   </article>
                 );
               })}

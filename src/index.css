@@ -154,8 +154,9 @@ p { margin: 0 0 12px; }
   background: var(--surface); color: var(--muted); font-weight: 600; font-size: 13px; min-height: 36px;
 }
 .chip.active { background: var(--lime); color: var(--bg); border-color: var(--lime); }
-.token-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
-.token-card { cursor: pointer; transition: border-color 150ms; }
+.token-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 16px; }
+.token-card { cursor: pointer; transition: border-color 150ms; min-width: 0; }
+.token-card .card-chevron { margin-left: auto; color: var(--muted); font-size: 22px; line-height: 1; flex: none; }
 .token-card:hover { border-color: var(--lime-dim); }
 .token-card .card-head { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
 .token-card h3 { margin: 0; font-size: 17px; }
@@ -175,6 +176,10 @@ p { margin: 0 0 12px; }
 .kv:last-child { border-bottom: none; }
 .kv .k { color: var(--muted); }
 .kv .v { font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+/* Numeric values: tabular numerals, one line, never broken digit by digit.
+   Precision is shortened at the source instead (see formatSolShort). */
+.kv .v.num { font-variant-numeric: tabular-nums; white-space: nowrap; overflow-wrap: normal; }
+.kv .v.num.copyable { cursor: pointer; }
 .empty { text-align: center; padding: 48px 20px; color: var(--muted); }
 .empty h3 { color: var(--text); }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; overflow-x: auto; }

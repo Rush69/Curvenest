@@ -153,6 +153,18 @@ export function formatSol(lamports: bigint | number): string {
   return `${neg ? "-" : ""}${whole.toString()}${frac ? "." + frac : ""}`;
 }
 
+/** Format lamports as SOL rounded to 4 decimals (e.g. "2.9797"), for quick scanning.
+ *  Trailing zeros are trimmed ("2.5", not "2.5000"). Use formatSol for the exact value. */
+export function formatSolShort(lamports: bigint | number): string {
+  const v = typeof lamports === "bigint" ? lamports : BigInt(Math.round(lamports));
+  const neg = v < 0n;
+  const abs = neg ? -v : v;
+  const rounded = (abs + 50_000n) / 100_000n; // nearest 0.0001 SOL, half up
+  const whole = rounded / 10_000n;
+  const frac = (rounded % 10_000n).toString().padStart(4, "0").replace(/0+$/, "");
+  return `${neg ? "-" : ""}${whole.toString()}${frac ? "." + frac : ""}`;
+}
+
 /** Format token base units as whole tokens with up to 6 decimals. */
 export function formatTokens(base: bigint | number): string {
   const v = typeof base === "bigint" ? base : BigInt(Math.round(base));
