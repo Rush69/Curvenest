@@ -5,7 +5,8 @@ import { avatarColorFor } from "../lib/store";
 import { clearDraft, getDraft, saveDraft, saveLocalToken, saveLocalTx } from "../lib/store";
 import { PROGRAM_ID, checkSignatureStatus, createTokenTx, explorerAddressUrl, explorerTxUrl, isBlockhashExpiredError, isTxExpired, makeProvider, type SentTx } from "../lib/solana";
 import { TokenAvatar } from "../components/Logo";
-import { TradeErrorBox } from "../components/TradePanel";
+import { TradeErrorBox, TradeErrorToast } from "../components/TradePanel";
+import { summarizeCreateError } from "../lib/createError";
 import type { Route } from "../App";
 
 type CreateStatus = "draft" | "awaiting" | "submitted" | "confirming" | "success" | "failed" | "unknown";
@@ -28,18 +29,6 @@ function validateSymbol(v: string): string | null {
 function validateDescription(v: string): string | null {
   if (v.length > 280) return "Description must be at most 280 characters.";
   return null;
-}
-
-/** Short, readable explanation for the two failures a first-time tester hits most:
- *  an expired blockhash after a long wallet-approval flow, and an empty wallet. */
-function summarizeCreateError(msg: string): string {
-  if (/blockhash not found/i.test(msg)) {
-    return "The transaction expired while waiting for wallet approval — the blockhash only stays valid about a minute. Tap Try again and confirm quickly in your wallet.";
-  }
-  if (/insufficient (lamports|funds)|insufficient balance|attempt to debit/i.test(msg)) {
-    return "Your wallet has no devnet SOL. Get free test SOL from faucet.solana.com first, then try again.";
-  }
-  return msg;
 }
 
 export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
@@ -171,6 +160,7 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
 
   return (
     <div>
+      <TradeErrorToast message={error} summarize={summarizeCreateError} />
       <div className="hero">
         <h1>Create a token</h1>
         <p>Launch on Solana Devnet. Fixed supply 1,000,000 · 6 decimals · linear bonding curve · graduation at 800,000 sold.</p>

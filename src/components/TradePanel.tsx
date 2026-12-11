@@ -76,12 +76,12 @@ export function TradeErrorBox({ message, summarize = summarizeTradeError }: { me
  *  app) — a failed buy then looks like nothing happened. The toast is
  *  unmissable on any scroll position; dismissing it leaves the inline box
  *  (with details/copy) in place. A new error re-shows it. */
-export function TradeErrorToast({ message }: { message: string | null }) {
+export function TradeErrorToast({ message, summarize = summarizeTradeError }: { message: string | null; summarize?: (msg: string) => string }) {
   const [dismissed, setDismissed] = useState<string | null>(null);
   if (!message || dismissed === message) return null;
   return (
     <div className="error-toast" role="alert">
-      <div className="error-toast-text">{summarizeTradeError(message)}</div>
+      <div className="error-toast-text">{summarize(message)}</div>
       <button className="error-toast-close" aria-label="Dismiss error" onClick={() => setDismissed(message)}>✕</button>
     </div>
   );
