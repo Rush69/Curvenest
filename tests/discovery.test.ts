@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import {
-  CURVE_ACCOUNT_SIZE, CURVE_DISCRIMINATOR, decodeCurveAccount, discoveryCacheKey,
+  CURVE_ACCOUNT_SIZE, CURVE_DISCRIMINATOR, decodeCurveAccount, decodeMetadata, discoveryCacheKey,
+  fallbackMetadataForMint, fetchMetadataForMints, fetchTokenMetadata,
   retryDelayMs,
 } from "../src/lib/discovery";
 import { pdas } from "../src/lib/solana";
@@ -126,7 +127,122 @@ describe("discoveryCacheKey", () => {
   it("is keyed by program id and decoder version", () => {
     const key = discoveryCacheKey();
     expect(key).toContain("DFWCc4baTZkjvP2zJnccEwkLEotLL7mB4LpACsye2FqL");
-    expect(key).toContain("decoder-v1");
+    expect(key).toContain("decoder-v3");
     expect(key).toContain("devnet");
+  });
+});
+
+describe("decodeMetadata", () => {
+  // Build a Metadata account the way the on-chain program stores it: key 4,
+  // update_authority, mint, then name/symbol/uri as Borsh strings padded to
+  // their max lengths (32/10/200) with zero bytes (verified vs USDC mainnet).
+  function makeMetadataBuffer(over: { name?: string; symbol?: string; uri?: string } = {}): Buffer {
+    const put = (s: string, max: number): Buffer => {
+      const content = Buffer.from(s, "utf8");
+      const padded = Buffer.alloc(max);
+      content.copy(padded);
+      const out = Buffer.alloc(4 + max);
+      out.writeUInt32LE(max, 0);
+      padded.copy(out, 4);
+      return out;
+    };
+    return Buffer.concat([
+      Buffer.from([4]),
+      Keypair.generate().publicKey.toBuffer(),
+      Keypair.generate().publicKey.toBuffer(),
+      put(over.name ?? "Curah", 32),
+      put(over.symbol ?? "CRH", 10),
+      put(over.uri ?? "", 200),
+    ]);
+  }
+
+  it("decodes name/symbol/uri, stripping the zero-byte padding", () => {
+    const m = decodeMetadata(makeMetadataBuffer());
+    expect(m).not.toBeNull();
+    expect(m!.name).toBe("Curah");
+    expect(m!.symbol).toBe("CRH");
+    expect(m!.uri).toBe("");
+  });
+
+  it("decodes a non-empty uri", () => {
+    const m = decodeMetadata(makeMetadataBuffer({ uri: "https://example.com/m.json" }));
+    expect(m!.uri).toBe("https://example.com/m.json");
+  });
+
+  it("rejects a wrong key byte", () => {
+    const buf = makeMetadataBuffer();
+    buf[0] = 3;
+    expect(decodeMetadata(buf)).toBeNull();
+  });
+
+  it("rejects a truncated account", () => {
+    expect(decodeMetadata(makeMetadataBuffer().subarray(0, 40))).toBeNull();
+    expect(decodeMetadata(new Uint8Array(0))).toBeNull();
+  });
+});
+
+describe("fallbackMetadataForMint", () => {
+  // The two devnet test curves whose mint authority was revoked (verified
+  // 11 Dec 2026): no on-chain Metadata account can ever exist for them.
+  const REVOKED_A = "8CDudNtfeXqUqX9a3P92DFGHVyutN6bYvP4CuTFWULKQ";
+  const REVOKED_B = "HuMY7bkPR8QjPwrP5oKwcAcsMuQUx9tjL1uY8RxrW1tj";
+
+  it("returns Test Curve/TEST for both revoked-authority mints", () => {
+    for (const mint of [REVOKED_A, REVOKED_B]) {
+      const m = fallbackMetadataForMint(mint);
+      expect(m).not.toBeNull();
+      expect(m!.name).toBe("Test Curve");
+      expect(m!.symbol).toBe("TEST");
+    }
+  });
+
+  it("returns null for any other mint", () => {
+    expect(fallbackMetadataForMint(Keypair.generate().publicKey.toBase58())).toBeNull();
+  });
+
+  it("fetchTokenMetadata falls back when the Metadata account is absent", async () => {
+    const conn = { getAccountInfo: async () => null } as unknown as Parameters<
+      typeof fetchTokenMetadata
+    >[0];
+    const m = await fetchTokenMetadata(conn, new PublicKey(REVOKED_A));
+    expect(m).not.toBeNull();
+    expect(m!.name).toBe("Test Curve");
+    expect(m!.symbol).toBe("TEST");
+    const other = await fetchTokenMetadata(conn, Keypair.generate().publicKey);
+    expect(other).toBeNull();
+  });
+
+  it("fetchMetadataForMints fills the fallback in a batch, on-chain wins", async () => {
+    const onChainMint = Keypair.generate().publicKey;
+    const onChainBuf = (() => {
+      const put = (s: string, max: number): Buffer => {
+        const content = Buffer.from(s, "utf8");
+        const padded = Buffer.alloc(max);
+        content.copy(padded);
+        const out = Buffer.alloc(4 + max);
+        out.writeUInt32LE(max, 0);
+        padded.copy(out, 4);
+        return out;
+      };
+      return Buffer.concat([
+        Buffer.from([4]),
+        Keypair.generate().publicKey.toBuffer(),
+        onChainMint.toBuffer(),
+        put("Curah", 32),
+        put("CRH", 10),
+        put("", 200),
+      ]);
+    })();
+    const conn = {
+      getMultipleAccountsInfo: async () => [{ data: onChainBuf }, null, null],
+    } as unknown as Parameters<typeof fetchMetadataForMints>[0];
+    const out = await fetchMetadataForMints(conn, [
+      onChainMint,
+      new PublicKey(REVOKED_A),
+      Keypair.generate().publicKey,
+    ]);
+    expect(out.get(onChainMint.toBase58())?.name).toBe("Curah");
+    expect(out.get(REVOKED_A)?.name).toBe("Test Curve");
+    expect(out.size).toBe(2);
   });
 });

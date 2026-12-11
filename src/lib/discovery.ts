@@ -4,6 +4,14 @@
 // There is no server and no indexer: the list may only claim "complete"
 // when a full scan + validation succeeded.
 //
+// Names/symbols come from the Metaplex Metadata account of each mint
+// (written by the program at init via a CPI, and backfilled for older
+// curves by the `create_metadata` instruction) — so a token shows its real
+// name in every browser, not just the creator's localStorage. A curve with
+// no Metadata account yet still lists as "Unknown token", except the two
+// revoked-authority test mints in FALLBACK_TOKEN_METADATA below, which fall
+// back to their test name ("Test Curve").
+//
 // Layout verified against programs/pump-learn/src/lib.rs, the IDL, and a
 // live on-chain read (curve PDA len 183, vault PDA len 0):
 //   CurveState = 8-byte Anchor discriminator + 175 bytes:
@@ -15,14 +23,18 @@
 //   fee-vault PDAs (0 bytes, 2 per token), so an unfiltered scan returns all
 //   of them. The dataSize + memcmp filters below return Curve accounts only.
 import { Connection, PublicKey } from "@solana/web3.js";
-import { PROGRAM_ID, connection, pdas } from "./solana";
+import { PROGRAM_ID, connection, metadataPda, pdas } from "./solana";
 
 export const CURVE_ACCOUNT_SIZE = 183;
 export const CURVE_DISCRIMINATOR = [198, 152, 48, 255, 91, 4, 10, 197] as const;
 export const CURVE_DISCRIMINATOR_BASE58 = "aDchCHMSCQU";
 /** Bump whenever the decoder or the account layout it understands changes;
- *  cached snapshots from another version are ignored, never trusted. */
-export const DECODER_VERSION = 1;
+ *  cached snapshots from another version are ignored, never trusted.
+ *  v2: snapshots also carry the on-chain name/symbol from each mint's
+ *  Metadata account.
+ *  v3: snapshots also carry fallback names for the two revoked-authority
+ *  mints (FALLBACK_TOKEN_METADATA below). */
+export const DECODER_VERSION = 3;
 
 /** One full scan costs a single RPC call. A manual refresh sooner than this
  *  after the last attempt is refused (the button shows the wait). */
@@ -45,6 +57,11 @@ export interface DiscoveredCurve {
   decimals: number;
   creator: string;
   feeBps: number;
+  /** On-chain name/symbol from the mint's Metaplex Metadata account.
+   *  Absent when the curve has no Metadata account yet (created before the
+   *  metadata feature) or the metadata fetch failed. */
+  name?: string;
+  symbol?: string;
 }
 
 export interface DiscoverySnapshot {
@@ -71,6 +88,8 @@ type StoredCurve = {
   decimals: number;
   creator: string;
   feeBps: number;
+  name?: string;
+  symbol?: string;
 };
 
 type StoredSnapshot = {
@@ -105,6 +124,8 @@ function toStored(s: DiscoverySnapshot): StoredSnapshot {
       decimals: c.decimals,
       creator: c.creator,
       feeBps: c.feeBps,
+      ...(c.name !== undefined ? { name: c.name } : {}),
+      ...(c.symbol !== undefined ? { symbol: c.symbol } : {}),
     })),
   };
 }
@@ -127,6 +148,8 @@ function fromStored(s: StoredSnapshot): DiscoverySnapshot {
       decimals: c.decimals,
       creator: c.creator,
       feeBps: c.feeBps,
+      ...(c.name !== undefined ? { name: c.name } : {}),
+      ...(c.symbol !== undefined ? { symbol: c.symbol } : {}),
     })),
   };
 }
@@ -191,6 +214,113 @@ export function decodeCurveAccount(address: PublicKey, data: Buffer): Discovered
   };
 }
 
+// ---- Metaplex Metadata (on-chain name/symbol) ----
+
+export interface TokenMetadata {
+  name: string;
+  symbol: string;
+  uri: string;
+  updateAuthority: string;
+}
+
+/** Local fallback names for the two devnet test curves whose mint authority
+ *  was revoked during testing (verified 11 Dec 2026: mintAuthorityOpt 0,
+ *  supply == maxSupply). The Metaplex program rejects CreateMetadataAccountV3
+ *  for them ("Mint authority provided does not match"), so no on-chain
+ *  Metadata account can ever exist for these mints — for anyone; revocation
+ *  is permanent. Both were created by the same test wallet as the other
+ *  "Test Curve"/"TEST" curves, so the fallback uses exactly that name and
+ *  symbol. On-chain metadata always wins over this map: it is only consulted
+ *  when the Metadata account is absent or undecodable. */
+export const FALLBACK_TOKEN_METADATA: Readonly<
+  Record<string, { name: string; symbol: string }>
+> = {
+  "8CDudNtfeXqUqX9a3P92DFGHVyutN6bYvP4CuTFWULKQ": { name: "Test Curve", symbol: "TEST" },
+  "HuMY7bkPR8QjPwrP5oKwcAcsMuQUx9tjL1uY8RxrW1tj": { name: "Test Curve", symbol: "TEST" },
+};
+
+/** Fallback metadata for one mint, or null when it has none. The returned
+ *  object has no on-chain account behind it, so uri and updateAuthority are
+ *  empty — only name/symbol are ever displayed from it. */
+export function fallbackMetadataForMint(mint: string): TokenMetadata | null {
+  const f = FALLBACK_TOKEN_METADATA[mint];
+  if (!f) return null;
+  return { name: f.name, symbol: f.symbol, uri: "", updateAuthority: "" };
+}
+
+/** Decode a Metaplex Metadata account. Layout (verified against USDC on
+ *  mainnet, key byte 4, 679 bytes total): key(1) update_authority(32)
+ *  mint(32), then Borsh strings name / symbol / uri. The program pads each
+ *  string to its max length (32 / 10 / 200) with zero bytes — strip them,
+ *  like the Metaplex SDK does. Returns null for anything that is not a
+ *  MetadataV1 account. */
+export function decodeMetadata(data: Uint8Array): TokenMetadata | null {
+  if (data.length < 65 || data[0] !== 4) return null;
+  const updateAuthority = new PublicKey(data.subarray(1, 33)).toBase58();
+  let o = 65;
+  const readStr = (): string | null => {
+    if (o + 4 > data.length) return null;
+    const len =
+      data[o]! | (data[o + 1]! << 8) | (data[o + 2]! << 16) | (data[o + 3]! << 24);
+    o += 4;
+    if (len < 0 || o + len > data.length) return null;
+    const s = Buffer.from(data.subarray(o, o + len)).toString("utf8").replace(/\0/g, "");
+    o += len;
+    return s;
+  };
+  const name = readStr();
+  const symbol = readStr();
+  const uri = readStr();
+  if (name === null || symbol === null || uri === null) return null;
+  return { name, symbol, uri, updateAuthority };
+}
+
+/** Fetch one mint's metadata. Null when the account does not exist yet or
+ *  does not decode (a pre-metadata curve, or an unrelated mint) — except
+ *  for the two revoked-authority mints, which fall back to their test name. */
+export async function fetchTokenMetadata(
+  conn: Connection,
+  mint: PublicKey,
+): Promise<TokenMetadata | null> {
+  const info = await conn.getAccountInfo(metadataPda(mint), "confirmed");
+  if (info) {
+    const meta = decodeMetadata(info.data);
+    if (meta) return meta;
+  }
+  // No on-chain Metadata account (or it does not decode): fall back to the
+  // static names for the two revoked-authority mints, if this is one of
+  // them. On-chain metadata always wins when it exists.
+  return fallbackMetadataForMint(mint.toBase58());
+}
+
+/** Batch-fetch metadata for a list of mints in a single RPC call
+ *  (getMultipleAccountsInfo). Mints without metadata are simply absent from
+ *  the map — never an error. */
+export async function fetchMetadataForMints(
+  conn: Connection,
+  mints: PublicKey[],
+): Promise<Map<string, TokenMetadata>> {
+  const out = new Map<string, TokenMetadata>();
+  if (mints.length === 0) return out;
+  const infos = await conn.getMultipleAccountsInfo(
+    mints.map((m) => metadataPda(m)),
+    "confirmed",
+  );
+  infos.forEach((info, i) => {
+    const mintStr = mints[i]!.toBase58();
+    if (info) {
+      const meta = decodeMetadata(info.data);
+      if (meta) {
+        out.set(mintStr, meta);
+        return;
+      }
+    }
+    const fb = fallbackMetadataForMint(mintStr);
+    if (fb) out.set(mintStr, fb);
+  });
+  return out;
+}
+
 /** Backoff for a failed scan attempt (1s / 2s / 4s + up to 500ms jitter).
  *  Returns null when no retry is left. */
 export function retryDelayMs(attempt: number): number | null {
@@ -243,6 +373,24 @@ export async function scanCurves(conn: Connection = connection): Promise<Discove
     else ignored++;
   }
   curves.sort((a, b) => (a.mint < b.mint ? -1 : a.mint > b.mint ? 1 : 0));
+  // On-chain names, one batched call. A metadata failure must not fail the
+  // scan: curves without metadata still list (as "Unknown token"), and the
+  // next revalidation retries the names.
+  try {
+    const metas = await fetchMetadataForMints(
+      conn,
+      curves.map((c) => new PublicKey(c.mint)),
+    );
+    for (const c of curves) {
+      const m = metas.get(c.mint);
+      if (m) {
+        if (m.name) c.name = m.name;
+        if (m.symbol) c.symbol = m.symbol;
+      }
+    }
+  } catch {
+    /* names stay absent; the scan itself is still complete */
+  }
   return { slot: res.context.slot, complete: true, scannedAt: Date.now(), curves, ignored };
 }
 

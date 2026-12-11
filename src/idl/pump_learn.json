@@ -320,6 +320,131 @@
       "args": []
     },
     {
+      "name": "create_metadata",
+      "docs": [
+        "Attach a Metaplex Metadata account to an EXISTING curve that has none",
+        "(backfill for curves created before metadata was added to",
+        "`initialize_curve`, e.g. CRH and the devnet test curves). Permissionless:",
+        "anyone may call it and pays the metadata rent; the update authority is",
+        "always the curve's creator, never the caller. The Metadata program",
+        "itself rejects the call if metadata already exists, so this can only",
+        "ever create it once. Same CPI as `initialize_curve`."
+      ],
+      "discriminator": [
+        30,
+        35,
+        117,
+        134,
+        196,
+        139,
+        44,
+        25
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "mint",
+          "relations": [
+            "curve"
+          ]
+        },
+        {
+          "name": "curve",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  117,
+                  114,
+                  118,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "creator",
+          "docs": [
+            "below; passed only so its key can serve as the metadata update",
+            "authority in the CPI (it never signs and holds no funds here)."
+          ]
+        },
+        {
+          "name": "token_metadata_program",
+          "docs": [
+            "address (same on devnet and mainnet)."
+          ],
+          "address": "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s"
+        },
+        {
+          "name": "metadata",
+          "docs": [
+            "([\"metadata\", token_metadata_program, mint]); created by the CPI",
+            "into the Token Metadata program, never by this program directly."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  116,
+                  97,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "token_metadata_program"
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "token_metadata_program"
+            }
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "rent",
+          "address": "SysvarRent111111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "symbol",
+          "type": "string"
+        }
+      ]
+    },
+    {
       "name": "initialize_curve",
       "docs": [
         "Create the SPL mint (mint authority = curve PDA), the curve state PDA,",
@@ -329,7 +454,13 @@
         "same way. `max_supply`: hard cap on circulating supply, in token base",
         "units. The curve sells 80% of `max_supply` (`graduation_threshold`);",
         "the other 20% is reserved for the pool. `max_supply` must be large",
-        "enough that both the threshold and the reserve are > 0."
+        "enough that both the threshold and the reserve are > 0.",
+        "`name` / `symbol` are written to a Metaplex Metadata account (CPI to",
+        "the Token Metadata program, signed by the curve PDA as mint",
+        "authority) so the token's name is readable on-chain by every browser,",
+        "wallet and explorer — not just the creator's localStorage. The payer",
+        "becomes the metadata update authority. URI is empty (no hosted JSON",
+        "in this $0 build); description/image stay local-only."
       ],
       "discriminator": [
         170,
@@ -433,6 +564,50 @@
           }
         },
         {
+          "name": "token_metadata_program",
+          "docs": [
+            "address (same on devnet and mainnet)."
+          ],
+          "address": "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s"
+        },
+        {
+          "name": "metadata",
+          "docs": [
+            "([\"metadata\", token_metadata_program, mint]); created by the CPI",
+            "into the Token Metadata program, never by this program directly."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  101,
+                  116,
+                  97,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "token_metadata_program"
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "token_metadata_program"
+            }
+          }
+        },
+        {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
         },
@@ -457,6 +632,14 @@
         {
           "name": "max_supply",
           "type": "u64"
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "symbol",
+          "type": "string"
         }
       ]
     },
@@ -1407,6 +1590,11 @@
       "code": 6016,
       "name": "BuyCostZero",
       "msg": "Buy cost is zero lamports: amount too small (dust)"
+    },
+    {
+      "code": 6017,
+      "name": "InvalidTokenMetadata",
+      "msg": "Token name must be 1-32 bytes and symbol 1-10 bytes"
     }
   ],
   "types": [
