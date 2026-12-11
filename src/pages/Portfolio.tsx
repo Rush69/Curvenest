@@ -6,6 +6,7 @@ import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { fetchCurve, fetchPool, type CurveStateData, type PoolStateData } from "../lib/solana";
 import { formatSol, formatSolShort, formatTokensGrouped, sellPayout, spotPriceLamports, swapSellQuote } from "../lib/curve";
 import { getLocalToken } from "../lib/store";
+import { fetchMetadataForMints } from "../lib/discovery";
 import { TokenAvatar } from "../components/Logo";
 import type { Route } from "../App";
 
@@ -18,7 +19,8 @@ interface Holding {
   pool: PoolStateData | null;
   /** Lamports you'd receive selling the whole balance now, after the 1% fee. */
   sellValue: bigint;
-  /** False when the token isn't in this browser's local records (e.g. bought on another device). */
+  /** False when neither this browser's local records nor on-chain metadata
+   *  named the token (e.g. bought on another device before metadata existed). */
   known: boolean;
 }
 
@@ -99,7 +101,27 @@ export function PortfolioPage({ navigate }: { navigate: (r: Route) => void }) {
           } as Holding;
         })
       );
-      setHoldings(found.filter((h): h is Holding => h !== null));
+      // Names come from on-chain Metaplex metadata first (same source as
+      // Explore/TokenDetail, including the fallback names for the two
+      // revoked-authority test mints), then this browser's local records.
+      // Local records alone left every token bought on another device — or
+      // created by a script, like Verify — as "Unknown token".
+      const list = found.filter((h): h is Holding => h !== null);
+      let metas = new Map<string, { name: string; symbol: string }>();
+      try {
+        metas = await fetchMetadataForMints(connection, list.map((h) => new PublicKey(h.mint)));
+      } catch {
+        /* metadata is best-effort: balances still show with local names */
+      }
+      setHoldings(list.map((h) => {
+        const meta = metas.get(h.mint);
+        return {
+          ...h,
+          name: meta?.name || h.name,
+          symbol: meta?.symbol || h.symbol,
+          known: h.known || !!meta,
+        };
+      }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
