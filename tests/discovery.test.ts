@@ -5,7 +5,7 @@ import { Keypair, PublicKey } from "@solana/web3.js";
 import {
   CURVE_ACCOUNT_SIZE, CURVE_DISCRIMINATOR, decodeCurveAccount, decodeMetadata, discoveryCacheKey,
   fallbackMetadataForMint, fetchMetadataForMints, fetchTokenMetadata,
-  retryDelayMs,
+  invalidateDiscoveryCache, retryDelayMs, takeDiscoveryCacheInvalidated,
 } from "../src/lib/discovery";
 import { pdas } from "../src/lib/solana";
 
@@ -244,5 +244,20 @@ describe("fallbackMetadataForMint", () => {
     expect(out.get(onChainMint.toBase58())?.name).toBe("Curah");
     expect(out.get(REVOKED_A)?.name).toBe("Test Curve");
     expect(out.size).toBe(2);
+  });
+});
+
+describe("post-trade invalidation", () => {
+  it("flag starts false, is true once after invalidation, then false again", () => {
+    expect(takeDiscoveryCacheInvalidated()).toBe(false);
+    invalidateDiscoveryCache();
+    expect(takeDiscoveryCacheInvalidated()).toBe(true);
+    expect(takeDiscoveryCacheInvalidated()).toBe(false);
+  });
+
+  it("invalidateDiscoveryCache never throws without a browser (no IndexedDB/localStorage)", () => {
+    expect(() => invalidateDiscoveryCache()).not.toThrow();
+    // The flag was set even though the storage backends are absent.
+    expect(takeDiscoveryCacheInvalidated()).toBe(true);
   });
 });

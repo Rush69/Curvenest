@@ -475,3 +475,53 @@ export function canScanNow(now: number = Date.now()): boolean {
 export function scanCooldownRemainingMs(now: number = Date.now()): number {
   return Math.max(0, SCAN_COOLDOWN_MS - (now - getLastScanAttemptMs()));
 }
+
+// ---- Post-trade invalidation ----
+
+/** Set synchronously when a trade lands: the cached snapshot predates the
+ *  trade, so Explore must rescan instead of showing pre-trade numbers for
+ *  up to 5 minutes. Consumed once by the next Explore mount/focus check. */
+let cacheInvalidated = false;
+
+/** Consume the invalidation flag (true once, then false). */
+export function takeDiscoveryCacheInvalidated(): boolean {
+  const v = cacheInvalidated;
+  cacheInvalidated = false;
+  return v;
+}
+
+/** Delete the cached snapshot so a fresh page load also rescans. Best-effort:
+ *  never throws. Pair with the synchronous flag below — the flag covers the
+ *  current session, this covers later loads. */
+export async function invalidateCachedSnapshot(): Promise<void> {
+  try {
+    const db = await openDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        const req = tx.objectStore(STORE_NAME).delete(discoveryCacheKey());
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    } finally {
+      db.close();
+    }
+  } catch {
+    /* cache is best-effort; the in-memory flag already covers this session */
+  }
+}
+
+/** One call for trade success: mark the snapshot stale right now (synchronous
+ *  flag + clear the scan cooldown, so the next Explore visit rescans at
+ *  once instead of being refused) and delete the stored snapshot in the
+ *  background. Callers: TokenDetail's onTraded handler, which runs after
+ *  every confirmed buy/sell/migrate/collect-fees. */
+export function invalidateDiscoveryCache(): void {
+  cacheInvalidated = true;
+  try {
+    localStorage.removeItem(LAST_SCAN_KEY);
+  } catch {
+    /* ignore */
+  }
+  void invalidateCachedSnapshot();
+}

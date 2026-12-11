@@ -8,6 +8,12 @@ import idlJson from "../idl/pump_learn.json";
 import { MAX_SUPPLY_BASE } from "./curve";
 
 export const PROGRAM_ID = new PublicKey("DFWCc4baTZkjvP2zJnccEwkLEotLL7mB4LpACsye2FqL");
+/** Metaplex Token Metadata program (same address on devnet and mainnet).
+ *  The program writes each token's name/symbol to a Metadata account at
+ *  init (CPI, signed by the curve PDA as mint authority). */
+export const TOKEN_METADATA_PROGRAM_ID = new PublicKey(
+  "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s",
+);
 export const RPC_URL = "https://api.devnet.solana.com";
 export const EXPLORER = "https://explorer.solana.com";
 
@@ -53,6 +59,15 @@ export function pdas(mint: PublicKey) {
   const [pool] = PublicKey.findProgramAddressSync([Buffer.from("pool"), mint.toBuffer()], PROGRAM_ID);
   const poolAta = getAssociatedTokenAddressSync(mint, pool, true);
   return { curve, vault, feeVault, pool, poolAta };
+}
+
+/** The Metaplex Metadata PDA for a mint: ["metadata", metadata program, mint]. */
+export function metadataPda(mint: PublicKey): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("metadata"), TOKEN_METADATA_PROGRAM_ID.toBuffer(), mint.toBuffer()],
+    TOKEN_METADATA_PROGRAM_ID,
+  );
+  return pda;
 }
 
 export function getProgram(provider: AnchorProvider): Program {
@@ -137,23 +152,29 @@ async function sendTx(
   return { signature, blockhash, lastValidBlockHeight };
 }
 
-/** Build + send initialize_curve. Mint keypair is generated here and returned with the signature. */
+/** Build + send initialize_curve. Mint keypair is generated here and returned with the signature.
+ *  `name`/`symbol` are written to a Metaplex Metadata account by the program
+ *  (CPI) so the token shows its name in every browser, not just the creator's. */
 export async function createTokenTx(
   provider: AnchorProvider,
   mintKp: { publicKey: PublicKey; secretKey: Uint8Array },
+  name: string,
+  symbol: string,
 ): Promise<SentTx> {
   const program = getProgram(provider);
   const { curve, vault, feeVault } = pdas(mintKp.publicKey);
   return sendTx(
     provider,
     program.methods
-      .initializeCurve(bn(1000), bn(1), bn(MAX_SUPPLY_BASE))
+      .initializeCurve(bn(1000), bn(1), bn(MAX_SUPPLY_BASE), name, symbol)
       .accounts({
         payer: provider.wallet.publicKey,
         mint: mintKp.publicKey,
         curve,
         vault,
         feeVault,
+        tokenMetadataProgram: TOKEN_METADATA_PROGRAM_ID,
+        metadata: metadataPda(mintKp.publicKey),
         systemProgram: SystemProgram.programId,
         tokenProgram: TOKEN_PROGRAM_ID,
       })

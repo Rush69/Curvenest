@@ -7,6 +7,7 @@ import {
   getTokenBalance, type CurveStateData, type PoolStateData,
 } from "../lib/solana";
 import { getLocalToken, getLocalTxs, getWatchlist, toggleWatchlist, type LocalTx } from "../lib/store";
+import { fetchTokenMetadata, invalidateDiscoveryCache } from "../lib/discovery";
 import { CurveChart } from "../components/CurveChart";
 import { TradePanel } from "../components/TradePanel";
 import { MobileTradeBar } from "../components/MobileTradeBar";
@@ -36,15 +37,23 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
   const [localTxs, setLocalTxs] = useState<LocalTx[]>(() => getLocalTxs(mintStr));
   const [watchlisted, setWatchlisted] = useState(() => getWatchlist().includes(mintStr));
   const [copied, setCopied] = useState(false);
+  // On-chain name/symbol from the mint's Metaplex Metadata account (when it
+  // exists). It outranks the local record: the local record only exists in
+  // the creator's browser, the metadata is visible to everyone.
+  const [onChainMeta, setOnChainMeta] = useState<{ name: string; symbol: string } | null>(null);
 
   const meta = getLocalToken(mintStr);
-  const name = meta?.name ?? "Unknown Token";
-  const symbol = meta?.symbol ?? mintStr.slice(0, 4).toUpperCase();
+  const name = onChainMeta?.name || meta?.name || "Unknown Token";
+  const symbol = onChainMeta?.symbol || meta?.symbol || mintStr.slice(0, 4).toUpperCase();
   const mint = (() => { try { return new PublicKey(mintStr); } catch { return null; } })();
 
   const refresh = useCallback(async () => {
     if (!mint) { setLoading(false); setLoadError("Invalid mint address."); return; }
     setLoadError(null);
+    // Metadata is best-effort: a missing account just means "Unknown token".
+    fetchTokenMetadata(connection, mint)
+      .then((m) => setOnChainMeta(m && (m.name || m.symbol) ? { name: m.name, symbol: m.symbol } : null))
+      .catch(() => setOnChainMeta(null));
     const c = await fetchCurve(mint);
     if (!c) { setLoading(false); setLoadError("Unable to load curve data from RPC. The curve may not exist on Devnet, or the RPC is unreachable."); return; }
     setCurve(c);
@@ -73,6 +82,17 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
   }, [mintStr, publicKey]);
 
   useEffect(() => { refresh(); }, [refresh]);
+
+  // A confirmed trade changes on-chain supply, so the Explore snapshot taken
+  // before the trade is stale: invalidate it (Explore rescans at once on the
+  // next visit instead of showing pre-trade numbers for up to 5 minutes),
+  // then refresh this page. TradePanel calls this after every confirmed
+  // buy/sell/migrate/collect-fees, including a late "unknown" tx resolved
+  // to finalized via Check status.
+  const handleTraded = useCallback(() => {
+    invalidateDiscoveryCache();
+    refresh();
+  }, [refresh]);
 
   if (!mint) {
     return <div className="card empty"><h3>Invalid mint address</h3><p>This link does not contain a valid Solana mint address.</p></div>;
@@ -152,7 +172,7 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
                   <p className="muted">No chart data — past prices aren&rsquo;t recorded for Devnet tokens. The bonding-curve chart below shows the price function instead.</p>
                 </div>
               </div>
-              <TradePanel mint={mint} curve={curve} pool={pool} tokenBalance={tokenBalance} tokenBalanceError={tokenBalanceError} solBalanceLamports={solBalance} onTraded={refresh} onPreview={setPreview} />
+              <TradePanel mint={mint} curve={curve} pool={pool} tokenBalance={tokenBalance} tokenBalanceError={tokenBalanceError} solBalanceLamports={solBalance} onTraded={handleTraded} onPreview={setPreview} />
             </div>
           )}
 
@@ -173,7 +193,7 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
                   </div>
                 )}
               </div>
-              <TradePanel mint={mint} curve={curve} pool={pool} tokenBalance={tokenBalance} tokenBalanceError={tokenBalanceError} solBalanceLamports={solBalance} onTraded={refresh} onPreview={setPreview} />
+              <TradePanel mint={mint} curve={curve} pool={pool} tokenBalance={tokenBalance} tokenBalanceError={tokenBalanceError} solBalanceLamports={solBalance} onTraded={handleTraded} onPreview={setPreview} />
             </div>
           )}
 
@@ -248,7 +268,7 @@ export function TokenDetailPage({ mintStr, navigate }: { mintStr: string; naviga
           <MobileTradeBar
             mint={mint} curve={curve} pool={pool}
             tokenBalance={tokenBalance} solBalanceLamports={solBalance}
-            onTraded={refresh} onPreview={setPreview}
+            onTraded={handleTraded} onPreview={setPreview}
             name={name} symbol={symbol} spot={spot} progress={progress}
           />
         </>

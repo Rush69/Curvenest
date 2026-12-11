@@ -59,6 +59,8 @@ function summarizeTradeError(msg: string): string {
     return "Curve pricing must be the standard CurveNest curve (base price 1,000 lamports, slope 1). This creation was rejected.";
   if (/0x1780|BuyCostZero/i.test(msg))
     return "That amount is too small — it costs 0 lamports. Enter a larger amount.";
+  if (/0x1781|InvalidTokenMetadata/i.test(msg))
+    return "Token name must be 1–32 bytes and symbol 1–10 bytes. Shorten the name (emoji and non-English characters take more bytes).";
   if (/insufficient funds/i.test(msg))
     return "Insufficient balance for this amount. Check your balance and try a smaller amount.";
   if (/Blockhash not found|blockhash expired/i.test(msg))

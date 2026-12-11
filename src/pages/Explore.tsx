@@ -6,7 +6,7 @@ import { getLocalTokens, getLocalTxs, type LocalToken } from "../lib/store";
 import { fetchCurve } from "../lib/solana";
 import {
   CACHE_STALE_MS, canScanNow, loadCachedSnapshot, recordScanAttempt, saveSnapshot,
-  scanCooldownRemainingMs, scanCurves, type DiscoverySnapshot,
+  scanCooldownRemainingMs, scanCurves, takeDiscoveryCacheInvalidated, type DiscoverySnapshot,
 } from "../lib/discovery";
 import { TokenCard } from "../components/TokenCard";
 import type { Route } from "../App";
@@ -15,11 +15,12 @@ type Filter = "all" | "new" | "active" | "graduated";
 type Sort = "newest" | "activity";
 type ScanStatus = "loading" | "scanning" | "ready" | "failed";
 
-/** A token row: either a local record, or a curve found by the on-chain scan
- *  with no local record (name/symbol unknown — the program stores neither).
- *  Discovered rows carry createdAt 0: the creation time is genuinely unknown
- *  (finding it would need paging the mint's history), so they sort last under
- *  "Recently launched" and never appear under "New". */
+/** A token row: either a local record, or a curve found by the on-chain scan.
+ *  Discovered rows take their name/symbol from the mint's Metaplex Metadata
+ *  account when it exists; only curves with no metadata yet show
+ *  "Unknown token". Discovered rows carry createdAt 0: the creation time is
+ *  genuinely unknown (finding it would need paging the mint's history), so
+ *  they sort last under "Recently launched" and never appear under "New". */
 interface ExploreToken extends LocalToken {
   source: "local" | "discovered";
 }
@@ -67,18 +68,24 @@ export function ExplorePage({ navigate }: { navigate: (r: Route) => void }) {
   };
 
   // Mount: show the cached snapshot at once (stale-while-revalidate), then
-  // scan in the background when there is no cache or it is older than 5 min.
+  // scan in the background when there is no cache or it is older than 5 min
+  // — or when a trade landed after the snapshot was taken (the invalidation
+  // flag): the cached numbers are pre-trade, so rescan at once instead of
+  // showing them for up to 5 more minutes.
   useEffect(() => {
     setLocalTokens(getLocalTokens());
     let cancelled = false;
     (async () => {
       const cached = await loadCachedSnapshot();
       if (cancelled) return;
+      const invalidated = takeDiscoveryCacheInvalidated();
       if (cached) {
         setSnapshot(cached);
         setFromCache(true);
         setScanStatus("ready");
-        if (Date.now() - cached.scannedAt > CACHE_STALE_MS) void runScan("stale-cache");
+        if (invalidated || Date.now() - cached.scannedAt > CACHE_STALE_MS) {
+          void runScan(invalidated ? "trade-invalidation" : "stale-cache");
+        }
       } else {
         void runScan("no-cache");
       }
@@ -87,9 +94,14 @@ export function ExplorePage({ navigate }: { navigate: (r: Route) => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Returning to the tab revalidates only when the cache is older than 5 min.
+  // Returning to the tab revalidates only when the cache is older than 5 min
+  // — or when a trade landed while this page was mounted.
   useEffect(() => {
     const onFocus = () => {
+      if (takeDiscoveryCacheInvalidated()) {
+        void runScan("trade-invalidation");
+        return;
+      }
       if (snapshot && Date.now() - snapshot.scannedAt > CACHE_STALE_MS) void runScan("focus");
     };
     window.addEventListener("focus", onFocus);
@@ -125,8 +137,8 @@ export function ExplorePage({ navigate }: { navigate: (r: Route) => void }) {
       .filter((c) => !localMints.has(c.mint))
       .map((c) => ({
         mint: c.mint,
-        name: "Unknown token",
-        symbol: "",
+        name: c.name ?? "Unknown token",
+        symbol: c.symbol ?? "",
         description: "",
         creator: c.creator,
         createdAt: 0,

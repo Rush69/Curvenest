@@ -13,6 +13,10 @@ type CreateStatus = "draft" | "awaiting" | "submitted" | "confirming" | "success
 function validateName(v: string): string | null {
   if (v.trim().length < 3) return "Name must be at least 3 characters.";
   if (v.trim().length > 32) return "Name must be at most 32 characters.";
+  // The on-chain limit is 32 BYTES (Metaplex metadata): a name with emoji
+  // or non-English characters can pass the character check but not the
+  // byte check, and the program would reject it.
+  if (new TextEncoder().encode(v.trim()).length > 32) return "Name must fit in 32 bytes on-chain — use fewer emoji or non-English characters.";
   return null;
 }
 function validateSymbol(v: string): string | null {
@@ -83,7 +87,7 @@ export function CreatePage({ navigate }: { navigate: (r: Route) => void }) {
     // variable — never the state — to decide "unknown" vs "failed".
     let sent: SentTx | null = null;
     try {
-      sent = await createTokenTx(makeProvider(anchorWallet), mintKp);
+      sent = await createTokenTx(makeProvider(anchorWallet), mintKp, name.trim(), symbol.trim());
       setSig(sent.signature);
       setLastValidBlockHeight(sent.lastValidBlockHeight);
       setStatus("submitted");
